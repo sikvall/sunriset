@@ -281,12 +281,11 @@ static void fill_moon_time(struct sunriset_time *out, double local_sec,
 	int total_sec = (int)llround(local_sec);
 	int day_offset, day_sec;
 
-	if (total_sec >= 0) {
-		day_offset = total_sec / 86400;
-		day_sec = total_sec % 86400;
-	} else {
-		day_offset = (total_sec - 86399) / 86400;
-		day_sec = total_sec - day_offset * 86400;
+	day_offset = total_sec / 86400;
+	day_sec = total_sec % 86400;
+	if (day_sec < 0) {
+		day_sec += 86400;
+		day_offset--;
 	}
 
 	out->valid = 1;
@@ -296,6 +295,27 @@ static void fill_moon_time(struct sunriset_time *out, double local_sec,
 	out->hour = day_sec / 3600;
 	out->min = (day_sec % 3600) / 60;
 	out->sec = day_sec % 60;
+}
+
+/**
+ * @brief Compute the UTC epoch of local 00:00:00 for a calendar date.
+ * @param date_epoch_utc Unix epoch timestamp of 00:00:00 UTC of the date.
+ * @param p Calculation parameters (timezone and DST).
+ * @return UTC epoch timestamp corresponding to local midnight.
+ */
+static int64_t local_midnight_utc(int64_t date_epoch_utc,
+				  const struct sunriset_params *p)
+{
+	int64_t t_std = date_epoch_utc - p->tz_offset_sec;
+
+	if (p->dst.enabled) {
+		int64_t t_dst = t_std - p->dst.offset_sec;
+
+		if (sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
+					   t_dst) != 0)
+			return t_dst;
+	}
+	return t_std;
 }
 
 /**
@@ -310,12 +330,11 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 		       struct sunriset_moon_result *res)
 {
 	struct sunriset_datetime dt0;
-	int64_t date_epoch_utc, mid_utc_epoch;
-	double jd0, lat_rad, lon_rad, dip_deg = 0.0;
+	int64_t date_epoch_utc, day_start_utc, day_end_utc, mid_utc_epoch;
+	double lat_rad, lon_rad, dip_deg = 0.0;
 	double moon_lon = 0.0, sun_lon, phase_deg;
-	double prev_f, prev_local_sec;
-	int h, dst_mid;
-	int err;
+	double span_sec, step_sec, prev_u, prev_f;
+	int h, nsteps, err;
 
 	if (!d || !p || !res)
 		return SUNRISET_ERR_NULL;
@@ -346,7 +365,6 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 	if (err != SUNRISET_OK)
 		return err;
 
-	jd0 = sunriset_julian_day(d);
 	lat_rad = p->lat * DEG_TO_RAD;
 	lon_rad = p->lon * DEG_TO_RAD;
 
@@ -356,12 +374,11 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 		dip_deg = acos(ratio) * RAD_TO_DEG;
 	}
 
-	/* Compute phase & illumination at local noon of requested date */
-	mid_utc_epoch = date_epoch_utc + 43200 - p->tz_offset_sec;
-	dst_mid = sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
-					 mid_utc_epoch);
-	mid_utc_epoch -= dst_mid;
+	day_start_utc = local_midnight_utc(date_epoch_utc, p);
+	day_end_utc = local_midnight_utc(date_epoch_utc + 86400, p);
+	mid_utc_epoch = day_start_utc + (day_end_utc - day_start_utc) / 2;
 
+	/* Compute phase & illumination at local midday of requested date */
 	{
 		double jd_noon = (double)mid_utc_epoch / 86400.0 + 2440587.5;
 
@@ -377,54 +394,41 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 	}
 
 	/*
-	 * Scan the 24-hour local calendar day in 1-hour steps to locate
-	 * moonrise and moonset crossings, then bisect to < 1 second.
+	 * Scan the local calendar day monotonically in UTC (~1-hour steps) to
+	 * locate moonrise and moonset crossings, then bisect to < 1 second.
 	 */
-	prev_local_sec = 0.0;
-	{
-		int64_t t_utc = date_epoch_utc - p->tz_offset_sec;
-		int dst0 = sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
-						  t_utc);
-		double jd = (double)(t_utc - dst0) / 86400.0 + 2440587.5;
+	span_sec = (double)(day_end_utc - day_start_utc);
+	nsteps = (int)ceil(span_sec / 3600.0);
+	if (nsteps < 1)
+		nsteps = 1;
+	step_sec = span_sec / (double)nsteps;
 
-		prev_f = moon_alt_minus_thresh(jd, lat_rad, lon_rad, dip_deg,
-					       p->no_refraction);
-	}
+	prev_u = (double)day_start_utc;
+	prev_f = moon_alt_minus_thresh(prev_u / 86400.0 + 2440587.5,
+				       lat_rad, lon_rad, dip_deg,
+				       p->no_refraction);
 
-	for (h = 1; h <= 24; h++) {
-		double cur_local_sec = (double)h * 3600.0;
-		int64_t t_utc = date_epoch_utc + (int64_t)cur_local_sec -
-				p->tz_offset_sec;
-		int dst_h = sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
-						   t_utc);
-		double jd = (double)(t_utc - dst_h) / 86400.0 + 2440587.5;
-		double cur_f = moon_alt_minus_thresh(jd, lat_rad, lon_rad,
+	for (h = 1; h <= nsteps; h++) {
+		double cur_u = (double)day_start_utc + (double)h * step_sec;
+		double cur_f = moon_alt_minus_thresh(cur_u / 86400.0 + 2440587.5,
+						     lat_rad, lon_rad,
 						     dip_deg,
 						     p->no_refraction);
 
 		if ((prev_f < 0.0 && cur_f >= 0.0) ||
 		    (prev_f >= 0.0 && cur_f < 0.0)) {
 			int rising = (prev_f < 0.0);
-			double lo = prev_local_sec;
-			double hi = cur_local_sec;
+			double lo = prev_u;
+			double hi = cur_u;
 			double flo = prev_f;
 			int iter;
 
 			for (iter = 0; iter < 14; iter++) {
 				double mid = 0.5 * (lo + hi);
-				int64_t mu = date_epoch_utc +
-					     (int64_t)llround(mid) -
-					     p->tz_offset_sec;
-				int dm = sunriset_dst_offset_at(&p->dst,
-								p->tz_offset_sec,
-								mu);
-				double jdm = (double)(mu - dm) / 86400.0 +
-					     2440587.5;
-				double fmid = moon_alt_minus_thresh(jdm,
-								    lat_rad,
-								    lon_rad,
-								    dip_deg,
-								    p->no_refraction);
+				double fmid = moon_alt_minus_thresh(
+					mid / 86400.0 + 2440587.5,
+					lat_rad, lon_rad, dip_deg,
+					p->no_refraction);
 
 				if ((flo < 0.0 && fmid < 0.0) ||
 				    (flo >= 0.0 && fmid >= 0.0)) {
@@ -436,16 +440,15 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 			}
 
 			{
-				double root_local = 0.5 * (lo + hi);
-				int64_t ru = date_epoch_utc +
-					     (int64_t)llround(root_local) -
-					     p->tz_offset_sec;
-				int dr = sunriset_dst_offset_at(&p->dst,
-								p->tz_offset_sec,
-								ru);
-				double root_utc = root_local -
-						  (double)p->tz_offset_sec -
-						  (double)dr;
+				double root_u = 0.5 * (lo + hi);
+				int dst_r = sunriset_dst_offset_at(
+					&p->dst, p->tz_offset_sec,
+					(int64_t)llround(root_u));
+				double root_utc = root_u -
+						  (double)date_epoch_utc;
+				double root_local = root_utc +
+						    (double)p->tz_offset_sec +
+						    (double)dst_r;
 
 				if (rising && !res->moonrise.valid)
 					fill_moon_time(&res->moonrise,
@@ -457,7 +460,7 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 		}
 
 		prev_f = cur_f;
-		prev_local_sec = cur_local_sec;
+		prev_u = cur_u;
 	}
 
 	if (!res->moonrise.valid && !res->moonset.valid) {
@@ -472,6 +475,5 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 		res->status = SUNRISET_STATUS_NORMAL;
 	}
 
-	(void)jd0;
 	return SUNRISET_OK;
 }

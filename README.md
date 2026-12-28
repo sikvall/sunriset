@@ -8,7 +8,7 @@ A fast, zero-dependency C11 command-line tool and reusable library (`libsunriset
 - **Observer height dip (`-H, --height`):** Supports metres (`m`), kilometres (`k`/`km`), feet (`ft`), and miles (`mi`)—including ionospheric D-layer sunrise/sunset with optional `--no-refraction`.
 - **Maidenhead grid locators (`-g, --grid`):** Accepts 4-, 6-, or 8-character locators (e.g. `JP80tm`) as an alternative to `--lat`/`--long`.
 - **Flexible date ranges:** Today (default), single day (`-d`), custom range (`--date-start`/`--date-end`), single or comma-separated months (`-m jan,feb,mar`), or full year (`-y`).
-- **Timezones & DST:** Longitude-derived ±7.5° local zones by default, `--utc`, explicit `--tz [±]HH[:MM]`, OS timezone with per-day DST (`--tz local`), or manual `--dst-start` / `--dst-end` / `--dst-offset`.
+- **Timezones & DST:** Longitude-derived ±7.5° local zones by default, `--utc`, explicit `--tz [±]HH[:MM]`, OS timezone with per-day DST (`--tz local`), standardized EU DST (`--eu-dst`), or manual `--dst-start` / `--dst-end` / `--dst-offset`.
 - **Solstices & equinoxes:** Automatically reported whenever they fall within the calculated dates.
 - **Lunar data (`-M, --moon`):** Illumination %, lunar quarter (`Q1`–`Q4`), moonrise, and moonset.
 - **Output formats:** Aligned text tables (with per-month headers for multi-month ranges), CSV (`-f csv`), JSON (`-j` / `--json`), selectable columns (`-C, --columns`), seconds precision (`-s`), and `--no-header`.
@@ -41,9 +41,8 @@ sunriset --grid JP80tm --date 2026-06-21 -M -C date,sunrise,noon,sunset,daylight
 # Ionospheric D-layer (80 km) sunrise/sunset without tropospheric refraction
 sunriset --lat 60.5 --long 17.6 --date 2026-12-21 --height 80km --no-refraction
 
-# Multiple months with manual DST in JSON format
-sunriset --lat 60.5 --long 17.6 --month mar,jun,dec --year 2026 \
-  --dst-start 2026-03-29T02:00 --dst-end 2026-10-25T03:00 -j
+# Multiple months with standardized EU DST in JSON format
+sunriset --lat 60.5 --long 17.6 --month mar,jun,dec --year 2026 --eu-dst -j
 ```
 
 ## Documentation

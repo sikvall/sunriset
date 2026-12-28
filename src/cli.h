@@ -86,7 +86,8 @@ struct cli_opts {
 
 	enum cli_tz_mode tz_mode; /**< Timezone mode. */
 	int tz_offset_sec;        /**< Base UTC offset in seconds. */
-	struct sunriset_dst dst;  /**< Manual DST configuration. */
+	struct sunriset_dst dst;  /**< Manual or EU DST configuration. */
+	int eu_dst;               /**< Non-zero if --eu-dst was given. */
 	int has_dst_start;        /**< Non-zero if --dst-start was given. */
 	int has_dst_end;          /**< Non-zero if --dst-end was given. */
 	int has_dst_offset;       /**< Non-zero if --dst-offset was given. */

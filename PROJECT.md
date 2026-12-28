@@ -13,6 +13,10 @@ When neither `--utc` nor `--tz` is given, the local time zone is calculated stri
 
 Calculations can also be performed for heights above Earth's surface—such as mountain peaks, aircraft, or ionospheric (D-layer) sunrise and sunset—by specifying a height via `--height` (`-H`). Bare numbers are interpreted in metres, with optional case-insensitive unit suffixes: `m`, `k`/`km`, `ft`, and `mi` (e.g. `80km`, `30000ft`).
 
+A changelog will always be updated with the changes. Prior to a
+release all changes from the current back to the previous release
+tag will be detailed in a RELEASE.md file.
+
 ---
 
 ## 2. Usage
@@ -54,11 +58,12 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 | --- | --- |
 | `-u, --utc` | Display times in UTC instead of local time. Mutually exclusive with `--tz`. |
 | `-t, --tz <offset>` | Override the longitude-derived time zone with an explicit UTC offset, or `local` for the system time zone. Offset formats: `[±]HH:MM`, `[±]HHMM`, or `[±]HH` (e.g. `02:30`, `+02:30`, `+2`, `-11:00`). Range: `-12:00` to `+14:00`. With `local`, DST is evaluated per day via `localtime_r`. |
+| `--eu-dst` | Apply standardized European Union DST (last Sunday of March to last Sunday of October at `01:00 UTC`, `+01:00` shift) at the appropriate local times for the active base timezone. Evaluated per year for multi-year ranges. Mutually exclusive with `--utc`, `--tz local`, and `--dst-*`. |
 | `--dst-start <dt>` | Date and time when DST begins (clocks spring forward). Expressed in base standard time; format: `YYYY-MM-DDTHH:MM` or `"YYYY-MM-DD HH:MM"` (optional `:SS`). Must be paired with `--dst-end`. |
 | `--dst-end <dt>` | Date and time when DST ends (clocks fall back to standard time). Expressed in active DST wall-clock time; same format as `--dst-start`. Must be paired with `--dst-start`. |
 | `--dst-offset <off>` | DST shift amount (default: `+01:00`). Accepts `[+]HH:MM` or `[+]HH` (e.g. `00:30`, `01:00`, `1`). Valid range: `00:01` to `02:00`. Requires `--dst-start` and `--dst-end`. |
 
-> **Note:** `--dst-start` / `--dst-end` cannot be combined with `--utc` or `--tz local`.
+> **Note:** `--eu-dst` and `--dst-start` / `--dst-end` cannot be combined with `--utc` or `--tz local`, and `--eu-dst` cannot be combined with `--dst-start` / `--dst-end` / `--dst-offset`.
 
 ### 2.5 Solar, Lunar & Height Options
 
@@ -104,6 +109,9 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 
 - **Default local time zone:** `tz_hours = floor((long + 7.5) / 15.0)` (`[-12, +12]`).
 - **Evaluation timezone:** "Today" and requested dates are evaluated in the active output time zone.
+- **Standardized EU DST (`--eu-dst` / `sunriset_dst_eu()`):**
+  - Begins on the last Sunday of March at `01:00 UTC` and ends on the last Sunday of October at `01:00 UTC` with a `+01:00` shift (`01:00`/`02:00` in WET, `02:00`/`03:00` in CET, `03:00`/`04:00` in EET).
+  - Computed per year so multi-year ranges automatically apply each year's exact transition dates.
 - **Manual DST (`--dst-start` / `--dst-end`):**
   - `--dst-start` is in base standard time; `--dst-end` is in active DST wall-clock time (`dst_end_utc = dst_end - base_tz - dst_offset`).
   - Northern Hemisphere (`dst_start < dst_end`): active for `[dst_start_utc, dst_end_utc)`.

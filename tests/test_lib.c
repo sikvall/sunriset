@@ -64,6 +64,9 @@ static void test_calendar_and_tz(void)
 	CHECK(sunriset_tz_from_lon(-7.51) == -3600, "lon -7.51 -> UTC-1");
 	CHECK(sunriset_tz_from_lon(180.0) == 12 * 3600, "lon 180 -> UTC+12");
 	CHECK(sunriset_tz_from_lon(-180.0) == -12 * 3600, "lon -180 -> UTC-12");
+	CHECK(sunriset_tz_from_lon(NAN) == 0, "lon NaN -> UTC+0");
+	CHECK(sunriset_tz_from_lon(INFINITY) == 12 * 3600, "lon +Inf -> UTC+12");
+	CHECK(sunriset_tz_from_lon(-INFINITY) == -12 * 3600, "lon -Inf -> UTC-12");
 }
 
 static void test_grid(void)
@@ -86,6 +89,10 @@ static void test_grid(void)
 	      "reject JP80zz");
 	CHECK(sunriset_grid_to_latlon("JP8", &lat, &lon) == SUNRISET_ERR_GRID,
 	      "reject 3-char grid");
+	CHECK(sunriset_latlon_to_grid(NAN, 0.0, 6, buf, sizeof(buf)) ==
+	      SUNRISET_ERR_RANGE, "reject NaN lat in latlon_to_grid");
+	CHECK(sunriset_latlon_to_grid(0.0, NAN, 6, buf, sizeof(buf)) ==
+	      SUNRISET_ERR_RANGE, "reject NaN lon in latlon_to_grid");
 }
 
 static void test_solar_reference(void)
@@ -190,6 +197,68 @@ static void test_dst_and_seasons(void)
 	CHECK(seasons[3].utc.month == 12 && seasons[3].utc.day == 21 &&
 	      seasons[3].utc.hour == 20 && abs(seasons[3].utc.min - 50) <= 3,
 	      "Dec solstice 2026 ~2026-12-21 20:50 UTC");
+
+	/* Degenerate start_utc == end_utc must not enable DST */
+	{
+		struct sunriset_dst degen = {
+			1,
+			{ 2026, 3, 29, 2, 0, 0 },
+			{ 2026, 3, 29, 3, 0, 0 },
+			3600
+		};
+		CHECK(sunriset_dst_validate(&degen, 3600) == SUNRISET_ERR_DST,
+		      "reject start_utc == end_utc");
+		CHECK(sunriset_dst_offset_at(&degen, 3600, 1774742400) == 0,
+		      "degenerate DST returns 0");
+	}
+
+	/* EU DST rules across years and timezones (WET/CET/EET) */
+	{
+		struct sunriset_dst eu;
+		int64_t ep;
+		struct sunriset_datetime dt;
+
+		/* 2026 CET (+01:00): Mar 29 02:00 -> Oct 25 03:00 */
+		CHECK(sunriset_dst_eu(2026, 3600, &eu) == SUNRISET_OK,
+		      "EU DST 2026 CET");
+		CHECK(eu.enabled == 1 && eu.offset_sec == 3600,
+		      "EU DST enabled +1h");
+		CHECK(eu.start.year == 2026 && eu.start.month == 3 &&
+		      eu.start.day == 29 && eu.start.hour == 2 &&
+		      eu.start.min == 0, "EU DST 2026 CET start 03-29 02:00");
+		CHECK(eu.end.year == 2026 && eu.end.month == 10 &&
+		      eu.end.day == 25 && eu.end.hour == 3 &&
+		      eu.end.min == 0, "EU DST 2026 CET end 10-25 03:00");
+
+		/* Exact 01:00 UTC transition boundary */
+		dt = (struct sunriset_datetime){ 2026, 3, 29, 0, 59, 59 };
+		sunriset_datetime_to_epoch(&dt, &ep);
+		CHECK(sunriset_dst_offset_at(&eu, 3600, ep) == 0,
+		      "EU DST off at 00:59:59 UTC");
+		CHECK(sunriset_dst_offset_at(&eu, 3600, ep + 1) == 3600,
+		      "EU DST on at 01:00:00 UTC");
+
+		dt = (struct sunriset_datetime){ 2026, 10, 25, 0, 59, 59 };
+		sunriset_datetime_to_epoch(&dt, &ep);
+		CHECK(sunriset_dst_offset_at(&eu, 3600, ep) == 3600,
+		      "EU DST still on at Oct 00:59:59 UTC");
+		CHECK(sunriset_dst_offset_at(&eu, 3600, ep + 1) == 0,
+		      "EU DST off at Oct 01:00:00 UTC");
+
+		/* 2024 WET (+00:00): Mar 31 01:00 -> Oct 27 02:00 */
+		CHECK(sunriset_dst_eu(2024, 0, &eu) == SUNRISET_OK,
+		      "EU DST 2024 WET");
+		CHECK(eu.start.day == 31 && eu.start.hour == 1 &&
+		      eu.end.day == 27 && eu.end.hour == 2,
+		      "EU DST 2024 WET Mar 31 01:00 -> Oct 27 02:00");
+
+		/* 2025 EET (+02:00): Mar 30 03:00 -> Oct 26 04:00 */
+		CHECK(sunriset_dst_eu(2025, 7200, &eu) == SUNRISET_OK,
+		      "EU DST 2025 EET");
+		CHECK(eu.start.day == 30 && eu.start.hour == 3 &&
+		      eu.end.day == 26 && eu.end.hour == 4,
+		      "EU DST 2025 EET Mar 30 03:00 -> Oct 26 04:00");
+	}
 }
 
 static void test_moon(void)
@@ -216,6 +285,40 @@ static void test_moon(void)
 	CHECK(sunriset_moon_calc(&d, &p, &m) == SUNRISET_OK, "moon new");
 	CHECK(m.illumination_pct < 2.0, "new moon < 2% illuminated");
 	CHECK(m.phase == SUNRISET_MOON_NEW, "phase is New Moon");
+
+	/* Moonset during DST fall-back and spring-forward transition windows */
+	{
+		struct sunriset_moon_result m_std, m_fb, m_sf;
+
+		d = (struct sunriset_date){ 2026, 3, 24 };
+		p.dst.enabled = 0;
+		CHECK(sunriset_moon_calc(&d, &p, &m_std) == SUNRISET_OK,
+		      "moon DST ref");
+
+		/* Fall-back at 04:00 DST (02:00 UTC), after moonset ~01:32 UTC */
+		p.dst.enabled = 1;
+		p.dst.start = (struct sunriset_datetime){ 2026, 1, 1, 2, 0, 0 };
+		p.dst.end = (struct sunriset_datetime){ 2026, 3, 24, 4, 0, 0 };
+		p.dst.offset_sec = 3600;
+		CHECK(sunriset_moon_calc(&d, &p, &m_fb) == SUNRISET_OK,
+		      "moon fall-back");
+		CHECK(m_fb.moonset.valid &&
+		      fabs(m_fb.moonset.utc_sec - m_std.moonset.utc_sec) < 2.0,
+		      "fall-back moonset UTC matches std");
+		CHECK(m_fb.moonset.hour == m_std.moonset.hour + 1,
+		      "fall-back moonset local hour is in DST");
+
+		/* Spring-forward at 03:00 STD (02:00 UTC), after moonset ~01:32 UTC */
+		p.dst.start = (struct sunriset_datetime){ 2026, 3, 24, 3, 0, 0 };
+		p.dst.end = (struct sunriset_datetime){ 2026, 10, 25, 3, 0, 0 };
+		CHECK(sunriset_moon_calc(&d, &p, &m_sf) == SUNRISET_OK,
+		      "moon spring-forward");
+		CHECK(m_sf.moonset.valid &&
+		      fabs(m_sf.moonset.utc_sec - m_std.moonset.utc_sec) < 2.0,
+		      "spring-forward moonset UTC matches std");
+		CHECK(m_sf.moonset.hour == m_std.moonset.hour,
+		      "spring-forward pre-transition moonset stays in STD");
+	}
 }
 
 int main(void)

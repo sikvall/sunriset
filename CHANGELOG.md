@@ -5,6 +5,20 @@ All notable changes to `sunriset` and `libsunriset` are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+- Standardized EU DST support via `--eu-dst` CLI option and `sunriset_dst_eu()` library API (last Sunday of March and October at `01:00 UTC`, `+01:00`, evaluated per year for multi-year ranges).
+- Expanded `tests/test_lib.c` to 87 unit and regression tests.
+
+### Fixed
+- Monotonic UTC scanning in `sunriset_moon_calc()` so moonrise/moonset times are accurate across DST spring-forward and fall-back transitions.
+- Integer overflow guard in `parse_int_exact()` and 1–2 digit restriction in `parse_month()` (prevents wrapped values like `--month 4294967297` from being accepted).
+- `NaN`/`±Inf` validation in `sunriset_latlon_to_grid()`, `sunriset_tz_from_lon()`, `--angle`, and post-unit-multiplication height parsing (`-H`).
+- Rejected leading whitespace and signed compass suffixes in `parse_coord()` (e.g. `--lat " -10S"`).
+- Returned `0` from `sunriset_dst_offset_at()` for degenerate `start_utc == end_utc`, and avoided signed `int64_t` overflow in `sunriset_epoch_to_datetime()`.
+- Direct `localtime_r()` conversion of `--tz local` solstice/equinox instants and nearest-minute rounding of solstice/equinox times in table output without `-s`.
+
 ## [1.0.0] - 2026-12-28
 
 ### Added

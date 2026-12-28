@@ -76,10 +76,17 @@ static struct sunriset_date get_today(const struct cli_opts *opts)
 		d.day = tm_now.tm_mday;
 	} else {
 		int off = opts->tz_offset_sec;
-		int dst_off = sunriset_dst_offset_at(&opts->dst, off,
-						     (int64_t)now);
+		struct sunriset_dst dst = opts->dst;
+		int dst_off;
 		struct sunriset_datetime dt;
 
+		if (opts->eu_dst) {
+			struct sunriset_datetime now_dt;
+
+			sunriset_epoch_to_datetime((int64_t)now + off, &now_dt);
+			sunriset_dst_eu(now_dt.year, off, &dst);
+		}
+		dst_off = sunriset_dst_offset_at(&dst, off, (int64_t)now);
 		sunriset_epoch_to_datetime((int64_t)now + off + dst_off, &dt);
 		d.year = dt.year;
 		d.month = dt.month;
@@ -108,6 +115,8 @@ static int append_day(const struct sunriset_date *d,
 
 	if (opts->tz_mode == TZ_MODE_LOCAL)
 		params->tz_offset_sec = os_tz_offset_for_date(d);
+	if (opts->eu_dst)
+		sunriset_dst_eu(d->year, params->tz_offset_sec, &params->dst);
 
 	memset(&row, 0, sizeof(row));
 	err = sunriset_calc(d, params, &row.solar);
@@ -196,7 +205,10 @@ int main(int argc, char **argv)
 	if (opts.tz_mode == TZ_MODE_LON)
 		opts.tz_offset_sec = sunriset_tz_from_lon(opts.lon);
 
-	if (opts.dst.enabled) {
+	if (opts.eu_dst) {
+		opts.dst.enabled = 1;
+		opts.dst.offset_sec = 3600;
+	} else if (opts.dst.enabled) {
 		err = sunriset_dst_validate(&opts.dst, opts.tz_offset_sec);
 		if (err != SUNRISET_OK) {
 			fprintf(stderr, "sunriset: %s\n",
@@ -248,7 +260,7 @@ int main(int argc, char **argv)
 	}
 
 	/* Reject multi-year range with Southern Hemisphere DST wrap-around */
-	if (opts.dst.enabled && start_d.year != end_d.year) {
+	if (opts.dst.enabled && !opts.eu_dst && start_d.year != end_d.year) {
 		int64_t s_ep = 0, e_ep = 0;
 
 		sunriset_datetime_to_epoch(&opts.dst.start, &s_ep);
@@ -309,11 +321,19 @@ int main(int argc, char **argv)
 	/* Collect solstices & equinoxes falling on any calculated date */
 	for (y = min_year; y <= max_year; y++) {
 		struct sunriset_season_event evs[4];
+		struct sunriset_dst yr_dst;
+		const struct sunriset_dst *dst_ptr = NULL;
 		int base_tz = opts.tz_offset_sec;
 		int k;
 
-		if (sunriset_seasons_for_year(y, base_tz,
-					      opts.dst.enabled ? &opts.dst : NULL,
+		if (opts.eu_dst) {
+			if (sunriset_dst_eu(y, base_tz, &yr_dst) == SUNRISET_OK)
+				dst_ptr = &yr_dst;
+		} else if (opts.dst.enabled) {
+			dst_ptr = &opts.dst;
+		}
+
+		if (sunriset_seasons_for_year(y, base_tz, dst_ptr,
 					      evs) != SUNRISET_OK)
 			continue;
 
@@ -321,14 +341,17 @@ int main(int argc, char **argv)
 			struct sunriset_date sd;
 
 			if (opts.tz_mode == TZ_MODE_LOCAL) {
-				struct sunriset_date tmp_d = {
-					evs[k].utc.year, evs[k].utc.month,
-					evs[k].utc.day
-				};
-				int off = os_tz_offset_for_date(&tmp_d);
+				time_t t = (time_t)evs[k].utc_epoch;
+				struct tm tm_l;
 
-				sunriset_epoch_to_datetime(evs[k].utc_epoch + off,
-							   &evs[k].local);
+				if (localtime_r(&t, &tm_l)) {
+					evs[k].local.year = tm_l.tm_year + 1900;
+					evs[k].local.month = tm_l.tm_mon + 1;
+					evs[k].local.day = tm_l.tm_mday;
+					evs[k].local.hour = tm_l.tm_hour;
+					evs[k].local.min = tm_l.tm_min;
+					evs[k].local.sec = tm_l.tm_sec;
+				}
 			}
 
 			sd.year = evs[k].local.year;

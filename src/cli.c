@@ -55,7 +55,7 @@ static int parse_int_exact(const char *s, size_t len, int *out)
 	int val = 0;
 	size_t i;
 
-	if (len == 0)
+	if (len == 0 || len > 9)
 		return -1;
 	for (i = 0; i < len; i++) {
 		if (!isdigit((unsigned char)s[i]))
@@ -176,9 +176,11 @@ static int parse_month(const char *s, int *out)
 		"jan", "feb", "mar", "apr", "may", "jun",
 		"jul", "aug", "sep", "oct", "nov", "dec"
 	};
+	size_t len = strlen(s);
 	int val, i;
 
-	if (parse_int_exact(s, strlen(s), &val) == 0 && val >= 1 && val <= 12) {
+	if ((len == 1 || len == 2) &&
+	    parse_int_exact(s, len, &val) == 0 && val >= 1 && val <= 12) {
 		*out = val;
 		return 0;
 	}
@@ -272,9 +274,8 @@ static int parse_coord(const char *s, int is_lat, double *out)
 	char *end = NULL;
 	double val;
 	double limit = is_lat ? 90.0 : 180.0;
-	int neg_prefix = (s[0] == '-');
 
-	if (!s || *s == '\0')
+	if (!s || *s == '\0' || isspace((unsigned char)*s))
 		return -1;
 
 	errno = 0;
@@ -285,7 +286,7 @@ static int parse_coord(const char *s, int is_lat, double *out)
 	if (*end != '\0') {
 		char suf = (char)toupper((unsigned char)*end);
 
-		if (end[1] != '\0' || neg_prefix)
+		if (end[1] != '\0' || s[0] == '-' || s[0] == '+' || val < 0.0)
 			return -1;
 		if (is_lat && (suf == 'N' || suf == 'S')) {
 			if (suf == 'S')
@@ -315,7 +316,7 @@ static int parse_height(const char *s, double *out_m)
 	char *end = NULL;
 	double val, factor = 1.0;
 
-	if (!s || *s == '\0')
+	if (!s || *s == '\0' || isspace((unsigned char)*s))
 		return -1;
 
 	errno = 0;
@@ -336,7 +337,11 @@ static int parse_height(const char *s, double *out_m)
 			return -1;
 	}
 
-	*out_m = val * factor;
+	val *= factor;
+	if (isnan(val) || isinf(val))
+		return -1;
+
+	*out_m = val;
 	return 0;
 }
 
@@ -509,6 +514,7 @@ void cli_print_usage(void)
 	       "Time zone & DST options:\n"
 	       "  -u, --utc             Output in UTC\n"
 	       "  -t, --tz <offset>     UTC offset ([+-]HH[:MM]) or \"local\"\n"
+	       "  --eu-dst              Apply EU DST (last Sun of Mar/Oct, 01:00 UTC)\n"
 	       "  --dst-start <dt>      DST start (YYYY-MM-DDTHH:MM, standard time)\n"
 	       "  --dst-end <dt>        DST end (YYYY-MM-DDTHH:MM, DST wall time)\n"
 	       "  --dst-offset <off>    DST shift (default: +01:00)\n\n"
@@ -698,6 +704,8 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				fprintf(stderr, "sunriset: invalid timezone '%s'\n", val);
 				return -1;
 			}
+		} else if (strcmp(arg, "--eu-dst") == 0) {
+			opts->eu_dst = 1;
 		} else if (strcmp(arg, "--dst-start") == 0) {
 			val = take_arg(argc, argv, &i, eq);
 			if (!val || parse_datetime(val, &opts->dst.start) != 0) {
@@ -790,6 +798,8 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			errno = 0;
 			opts->custom_angle_deg = strtod(val, &end);
 			if (errno != 0 || end == val || *end != '\0' ||
+			    isnan(opts->custom_angle_deg) ||
+			    isinf(opts->custom_angle_deg) ||
 			    opts->custom_angle_deg < -89.9 ||
 			    opts->custom_angle_deg > 89.9) {
 				fprintf(stderr, "sunriset: invalid angle '%s'\n", val);
@@ -888,6 +898,16 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		opts->date_mode = DATE_MODE_YEAR;
 
 	/* Validate DST */
+	if (opts->eu_dst && (opts->has_dst_start || opts->has_dst_end ||
+			     opts->has_dst_offset)) {
+		fprintf(stderr, "sunriset: --eu-dst cannot be combined with --dst-start/--dst-end/--dst-offset\n");
+		return -1;
+	}
+	if (opts->eu_dst && (opts->tz_mode == TZ_MODE_UTC ||
+			     opts->tz_mode == TZ_MODE_LOCAL)) {
+		fprintf(stderr, "sunriset: --eu-dst cannot be combined with --utc or --tz local\n");
+		return -1;
+	}
 	if (opts->has_dst_start != opts->has_dst_end) {
 		fprintf(stderr, "sunriset: --dst-start and --dst-end must be used together\n");
 		return -1;

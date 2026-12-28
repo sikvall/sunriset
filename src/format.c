@@ -438,7 +438,9 @@ static void print_table(const struct cli_opts *opts,
 		       fabs(opts->lat), opts->lat >= 0 ? 'N' : 'S',
 		       fabs(opts->lon), opts->lon >= 0 ? 'E' : 'W',
 		       opts->grid, tz_buf);
-		if (opts->dst.enabled)
+		if (opts->eu_dst)
+			printf(" (EU DST +01:00)");
+		else if (opts->dst.enabled)
 			printf(" (DST +%02d:%02d)",
 			       opts->dst.offset_sec / 3600,
 			       (opts->dst.offset_sec % 3600) / 60);
@@ -491,16 +493,24 @@ static void print_table(const struct cli_opts *opts,
 		for (s = 0; s < nseasons; s++) {
 			const struct sunriset_datetime *dt = &seasons[s].local;
 
-			if (opts->show_seconds)
+			if (opts->show_seconds) {
 				printf("  %04d-%02d-%02d %02d:%02d:%02d  %s\n",
 				       dt->year, dt->month, dt->day,
 				       dt->hour, dt->min, dt->sec,
 				       sunriset_season_name(seasons[s].type));
-			else
+			} else {
+				struct sunriset_datetime rdt = *dt;
+				int64_t ep = 0;
+
+				if (sunriset_datetime_to_epoch(dt, &ep) ==
+				    SUNRISET_OK)
+					sunriset_epoch_to_datetime(ep + 30,
+								   &rdt);
 				printf("  %04d-%02d-%02d %02d:%02d  %s\n",
-				       dt->year, dt->month, dt->day,
-				       dt->hour, dt->min,
+				       rdt.year, rdt.month, rdt.day,
+				       rdt.hour, rdt.min,
 				       sunriset_season_name(seasons[s].type));
+			}
 		}
 	}
 }

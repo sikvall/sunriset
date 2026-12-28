@@ -299,6 +299,20 @@ int sunriset_dst_offset_at(const struct sunriset_dst *dst, int base_tz_sec,
 			   int64_t event_utc_epoch);
 
 /**
+ * @brief Populate standardized European Union DST rules for a given year.
+ *
+ * EU Summer Time begins on the last Sunday of March at 01:00 UTC and ends
+ * on the last Sunday of October at 01:00 UTC (+01:00 offset), expressed in
+ * the appropriate local times for @p base_tz_sec.
+ *
+ * @param year Gregorian year (1583..9999).
+ * @param base_tz_sec Base standard timezone offset in seconds (-43200..+50400).
+ * @param dst Output DST configuration structure.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_dst_eu(int year, int base_tz_sec, struct sunriset_dst *dst);
+
+/**
  * @brief Decode a 4-, 6-, or 8-character Maidenhead grid locator to center lat/lon.
  * @param grid Null-terminated Maidenhead locator string (case-insensitive).
  * @param lat Output latitude in decimal degrees.

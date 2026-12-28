@@ -271,12 +271,11 @@ int sunriset_epoch_to_datetime(int64_t epoch_sec,
 	if (!dt)
 		return SUNRISET_ERR_NULL;
 
-	if (epoch_sec >= 0) {
-		days = epoch_sec / 86400;
-		rem = epoch_sec % 86400;
-	} else {
-		days = (epoch_sec - 86399) / 86400;
-		rem = epoch_sec - days * 86400;
+	days = epoch_sec / 86400;
+	rem = epoch_sec % 86400;
+	if (rem < 0) {
+		rem += 86400;
+		days--;
 	}
 
 	civil_from_days(days, &dt->year, &dt->month, &dt->day);
@@ -294,6 +293,13 @@ int sunriset_epoch_to_datetime(int64_t epoch_sec,
 int sunriset_tz_from_lon(double lon)
 {
 	int tz_hours;
+
+	if (isnan(lon))
+		return 0;
+	if (lon <= -180.0)
+		return -12 * 3600;
+	if (lon >= 180.0)
+		return 12 * 3600;
 
 	tz_hours = (int)floor((lon + 7.5) / 15.0);
 	if (tz_hours < -12)
@@ -358,6 +364,8 @@ int sunriset_dst_offset_at(const struct sunriset_dst *dst, int base_tz_sec,
 
 	start_utc -= base_tz_sec;
 	end_utc -= (base_tz_sec + dst->offset_sec);
+	if (start_utc == end_utc)
+		return 0;
 
 	if (start_utc < end_utc) {
 		/* Northern Hemisphere */
@@ -369,4 +377,67 @@ int sunriset_dst_offset_at(const struct sunriset_dst *dst, int base_tz_sec,
 			return dst->offset_sec;
 	}
 	return 0;
+}
+
+/**
+ * @brief Find the day-of-month of the last Sunday in a 31-day month.
+ * @param year Gregorian year.
+ * @param month Month with 31 days (e.g. 3 for March, 10 for October).
+ * @return Day of month (25..31).
+ */
+static int last_sunday_31(int year, int month)
+{
+	int64_t days = days_from_civil(year, month, 31);
+	/* 1970-01-01 was Thursday (4 with Sunday=0) */
+	int dow = (int)((days + 4) % 7);
+
+	if (dow < 0)
+		dow += 7;
+	return 31 - dow;
+}
+
+/**
+ * @brief Populate standardized European Union DST rules for a given year.
+ *
+ * EU Summer Time begins on the last Sunday of March at 01:00 UTC and ends
+ * on the last Sunday of October at 01:00 UTC (+01:00 offset).
+ *
+ * @param year Gregorian year (1583..9999).
+ * @param base_tz_sec Base standard timezone offset in seconds.
+ * @param dst Output DST configuration structure.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_dst_eu(int year, int base_tz_sec, struct sunriset_dst *dst)
+{
+	struct sunriset_datetime start_u, end_u;
+	int64_t start_ep, end_ep;
+	int err;
+
+	if (!dst)
+		return SUNRISET_ERR_NULL;
+	if (year < 1583 || year > 9999)
+		return SUNRISET_ERR_RANGE;
+	if (base_tz_sec < -43200 || base_tz_sec > 50400)
+		return SUNRISET_ERR_RANGE;
+
+	start_u = (struct sunriset_datetime){
+		year, 3, last_sunday_31(year, 3), 1, 0, 0
+	};
+	end_u = (struct sunriset_datetime){
+		year, 10, last_sunday_31(year, 10), 1, 0, 0
+	};
+
+	err = sunriset_datetime_to_epoch(&start_u, &start_ep);
+	if (err != SUNRISET_OK)
+		return err;
+	err = sunriset_datetime_to_epoch(&end_u, &end_ep);
+	if (err != SUNRISET_OK)
+		return err;
+
+	dst->enabled = 1;
+	dst->offset_sec = 3600;
+	sunriset_epoch_to_datetime(start_ep + base_tz_sec, &dst->start);
+	sunriset_epoch_to_datetime(end_ep + base_tz_sec + dst->offset_sec,
+				   &dst->end);
+	return SUNRISET_OK;
 }

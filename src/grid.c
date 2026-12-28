@@ -111,7 +111,8 @@ int sunriset_latlon_to_grid(double lat, double lon, int precision,
 		return SUNRISET_ERR_INVALID;
 	if (buf_size < (size_t)precision + 1)
 		return SUNRISET_ERR_BUFFER;
-	if (lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
+	if (isnan(lat) || isnan(lon) ||
+	    lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
 		return SUNRISET_ERR_RANGE;
 
 	adj_lon = lon + 180.0;

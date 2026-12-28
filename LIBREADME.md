@@ -112,13 +112,19 @@ p.no_refraction = 1;   /* pure geometric upper-limb (90.267 deg + dip) */
 sunriset_calc(&d, &p, &res);
 ```
 
-### Manual Daylight Saving Time
+### Manual & EU Daylight Saving Time
 
 ```c
 p.dst.enabled = 1;
 p.dst.start = (struct sunriset_datetime){ 2026, 3, 29, 2, 0, 0 }; /* standard time */
 p.dst.end   = (struct sunriset_datetime){ 2026, 10, 25, 3, 0, 0 }; /* DST wall time */
 p.dst.offset_sec = 3600; /* +01:00 */
+```
+
+Or populate standardized European Union DST rules (last Sunday of March and October at `01:00 UTC`, `+01:00`) automatically for any year and base timezone:
+
+```c
+sunriset_dst_eu(2026, p.tz_offset_sec, &p.dst);
 ```
 
 Both Northern Hemisphere (`start < end`) and Southern Hemisphere (`end < start` within a single year) are handled automatically.
