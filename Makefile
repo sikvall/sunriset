@@ -32,7 +32,7 @@ TEST_BIN    := tests/test_lib
 TARBALL     := $(TARGET)-$(VERSION).tar.gz
 DEB_ARCH    := $(shell dpkg --print-architecture 2>/dev/null || uname -m)
 DEB_PKG     := $(TARGET)_$(VERSION)_$(DEB_ARCH).deb
-DIST_FILES  := LICENSE Makefile PROJECT.md README.md LIBREADME.md \
+DIST_FILES  := LICENSE Makefile PROJECT.md README.md LIBREADME.md CHANGELOG.md \
                include/sunriset.h include/version.h \
                $(LIB_SRCS) $(CLI_SRCS) src/cli.h tests/test_lib.c
 
@@ -115,7 +115,7 @@ tarball: $(DIST_FILES)
 	@mkdir -p .dist-stage/$(TARGET)-$(VERSION)/include \
 		.dist-stage/$(TARGET)-$(VERSION)/src \
 		.dist-stage/$(TARGET)-$(VERSION)/tests
-	@cp LICENSE Makefile PROJECT.md README.md LIBREADME.md .dist-stage/$(TARGET)-$(VERSION)/
+	@cp LICENSE Makefile PROJECT.md README.md LIBREADME.md CHANGELOG.md .dist-stage/$(TARGET)-$(VERSION)/
 	@cp include/sunriset.h include/version.h .dist-stage/$(TARGET)-$(VERSION)/include/
 	@cp $(LIB_SRCS) $(CLI_SRCS) src/cli.h .dist-stage/$(TARGET)-$(VERSION)/src/
 	@cp tests/test_lib.c .dist-stage/$(TARGET)-$(VERSION)/tests/

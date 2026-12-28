@@ -158,6 +158,7 @@ LICENSE               MIT License
 README.md             Project overview & quick start
 PROJECT.md            Full project specification
 LIBREADME.md          libsunriset developer documentation
+CHANGELOG.md          Release history & changelog
 ```
 
 ### 3.7 Future / Nice-to-Have Ideas
