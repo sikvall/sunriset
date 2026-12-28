@@ -14,9 +14,9 @@
 /** @brief Minor version number. */
 #define SUNRISET_VERSION_MINOR	0
 /** @brief Patch version number. */
-#define SUNRISET_VERSION_PATCH	0
+#define SUNRISET_VERSION_PATCH	1
 /** @brief Semantic version string. */
-#define SUNRISET_VERSION	"1.0.0"
+#define SUNRISET_VERSION	"1.0.1"
 
 /** @brief Compiler build date string. */
 #define SUNRISET_BUILD_DATE	__DATE__
