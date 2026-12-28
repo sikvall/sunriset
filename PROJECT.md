@@ -143,7 +143,7 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 - **Coding style:** Linux kernel coding style (tabs, 8-column tab stops, K&R braces with function opening brace on a new line, `snake_case`, 80-column formatting) with Doxygen comments on all files and functions.
 - **Warnings:** Clean build with `-Wall -Wextra -Wpedantic`.
 - **Single version authority:** `include/version.h` defines version, build date/time, author, copyright, and license (shared by both library and CLI); `Makefile` extracts `VERSION` from `include/version.h`.
-- **Build targets:** `all`, `lib`, `test`, `install`, `uninstall`, `tarball`, `deb`, `clean`, supporting `PREFIX` (default `/usr/local`), `DESTDIR`, and `sunriset.pc`.
+- **Build targets:** `all`, `lib`, `static` (or `STATIC=1`, also compatible with `CC=musl-gcc`), `test`, `install`, `uninstall`, `tarball`, `deb`, `clean`, supporting `PREFIX` (default `/usr/local`), `DESTDIR`, and `sunriset.pc`.
 
 ### 3.6 Library (`libsunriset`) & Project Layout
 

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Standardized EU DST support via `--eu-dst` CLI option and `sunriset_dst_eu()` library API (last Sunday of March and October at `01:00 UTC`, `+01:00`, evaluated per year for multi-year ranges).
+- Static binary build option via `make static` and `STATIC=1` (compatible with both glibc and `CC=musl-gcc`).
 - Expanded `tests/test_lib.c` to 87 unit and regression tests.
 
 ### Fixed

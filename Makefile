@@ -15,6 +15,12 @@ WARNFLAGS   := -Wall -Wextra -Wpedantic
 LIB_CFLAGS  := -std=c11 $(WARNFLAGS) $(CFLAGS) -Iinclude
 CLI_CFLAGS  := -std=c11 -D_POSIX_C_SOURCE=200809L $(WARNFLAGS) $(CFLAGS) -Iinclude
 LDFLAGS     ?=
+STATIC      ?= 0
+ifeq ($(STATIC),1)
+TARGET_LDFLAGS := $(LDFLAGS) -static
+else
+TARGET_LDFLAGS := $(LDFLAGS)
+endif
 LDLIBS      := -lm
 
 LIB_SRCS    := src/timeutil.c src/grid.c src/solar.c src/moon.c
@@ -36,7 +42,7 @@ DIST_FILES  := LICENSE Makefile PROJECT.md README.md LIBREADME.md CHANGELOG.md \
                include/sunriset.h include/version.h \
                $(LIB_SRCS) $(CLI_SRCS) src/cli.h tests/test_lib.c
 
-.PHONY: all lib test install uninstall tarball deb clean
+.PHONY: all lib static test install uninstall tarball deb clean
 
 all: lib $(TARGET) $(PC_FILE)
 
@@ -73,7 +79,10 @@ src/main.o: src/main.c src/cli.h include/sunriset.h include/version.h
 	$(CC) $(CLI_CFLAGS) -c -o $@ $<
 
 $(TARGET): $(CLI_OBJS) $(STATIC_LIB)
-	$(CC) $(LDFLAGS) -o $@ $(CLI_OBJS) $(STATIC_LIB) $(LDLIBS)
+	$(CC) $(TARGET_LDFLAGS) -o $@ $(CLI_OBJS) $(STATIC_LIB) $(LDLIBS)
+
+static: $(CLI_OBJS) $(STATIC_LIB)
+	$(CC) $(LDFLAGS) -static -o $(TARGET) $(CLI_OBJS) $(STATIC_LIB) $(LDLIBS)
 
 $(PC_FILE): Makefile include/version.h
 	@printf 'prefix=%s\n' '$(PREFIX)' > $@

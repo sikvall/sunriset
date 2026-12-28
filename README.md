@@ -18,8 +18,15 @@ A fast, zero-dependency C11 command-line tool and reusable library (`libsunriset
 
 ```sh
 make            # builds libsunriset.a, libsunriset.so, sunriset, and sunriset.pc
+make static     # builds a statically linked sunriset binary (or: make STATIC=1)
 make test       # runs the unit & astronomical reference test suite
 sudo make install
+```
+
+For a smaller, glibc-free static binary, build with musl if installed:
+
+```sh
+make clean && make static CC=musl-gcc
 ```
 
 Packaging targets:
