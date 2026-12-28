@@ -1,0 +1,14 @@
+# Doxyfile for sunriset / libsunriset
+PROJECT_NAME           = "Sunriset & libsunriset"
+PROJECT_BRIEF          = "Zero-dependency C11 solar, twilight, lunar, and greyline calculator"
+OUTPUT_DIRECTORY       = docs
+INPUT                  = include README.md LIBREADME.md PROJECT.md CHANGELOG.md
+USE_MDFILE_AS_MAINPAGE = README.md
+RECURSIVE              = YES
+OPTIMIZE_OUTPUT_FOR_C  = YES
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = NO
+GENERATE_HTML          = YES
+GENERATE_LATEX         = NO
+QUIET                  = YES
+WARN_IF_UNDOCUMENTED   = YES

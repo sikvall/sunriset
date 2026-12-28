@@ -128,6 +128,7 @@ struct sunriset_params {
 	double lat;              /**< Latitude in degrees (-90..+90, North positive). */
 	double lon;              /**< Longitude in degrees (-180..+180, East positive). */
 	double height_m;         /**< Observer height above sea level in metres (>= 0). */
+	double screening_height_m; /**< Optional tangent screening altitude in metres (>= 0). */
 	enum sunriset_event event;/**< Solar event or twilight preset. */
 	double custom_angle_deg; /**< Custom solar angle (-89.9..+89.9, EVENT_CUSTOM). */
 	int no_refraction;       /**< Non-zero to omit 34' atmospheric refraction. */
@@ -158,8 +159,56 @@ struct sunriset_result {
 	struct sunriset_time sunrise; /**< Sunrise or dawn time. */
 	struct sunriset_time sunset;  /**< Sunset or dusk time. */
 	struct sunriset_time noon;    /**< Local solar noon time. */
+	double sunrise_az_deg;        /**< Solar azimuth at sunrise/dawn (0..360 deg). */
+	double sunset_az_deg;         /**< Solar azimuth at sunset/dusk (0..360 deg). */
+	double noon_el_deg;           /**< Maximum solar elevation at solar noon (deg). */
 	double daylight_sec;          /**< Daylight duration in seconds (0..86400). */
 	double night_sec;             /**< Night duration in seconds (86400 - daylight). */
+};
+
+/**
+ * @brief Instantaneous horizontal and sub-body sky position.
+ */
+struct sunriset_sky_pos {
+	double azimuth_deg;      /**< Compass azimuth clockwise from North (0..360). */
+	double elevation_deg;    /**< Altitude above geometric horizon (-90..+90). */
+	double declination_deg;  /**< Body declination in degrees (-90..+90). */
+	double subpoint_lat;     /**< Subsolar/sublunar latitude in degrees. */
+	double subpoint_lon;     /**< Subsolar/sublunar longitude in degrees (-180..+180). */
+	double illumination_pct; /**< Illuminated fraction (Moon only, 0..100%). */
+};
+
+/**
+ * @brief Calculated major lunar phase instant (New, First Quarter, Full, Last Quarter).
+ */
+struct sunriset_moon_phase_event {
+	enum sunriset_moon_phase phase; /**< NEW, FIRST_QUARTER, FULL, or LAST_QUARTER. */
+	struct sunriset_datetime utc;   /**< Event instant in UTC. */
+	struct sunriset_datetime local; /**< Event instant in active local time. */
+	int64_t utc_epoch;              /**< Unix epoch timestamp in seconds (UTC). */
+};
+
+/**
+ * @brief Great-circle path metrics between two coordinates on Earth.
+ */
+struct sunriset_path {
+	double distance_km;        /**< Short-path great-circle distance in km. */
+	double distance_mi;        /**< Short-path great-circle distance in statute miles. */
+	double bearing_short_deg;  /**< Initial short-path azimuth (0..360 deg). */
+	double bearing_long_deg;   /**< Initial long-path azimuth (0..360 deg). */
+};
+
+/**
+ * @brief Overlapping greyline propagation window between two locations.
+ */
+struct sunriset_greyline_window {
+	int64_t start_utc;              /**< Window start in UTC epoch seconds. */
+	int64_t end_utc;                /**< Window end in UTC epoch seconds. */
+	struct sunriset_datetime start_local; /**< Window start in QTH1 local time. */
+	struct sunriset_datetime end_local;   /**< Window end in QTH1 local time. */
+	int duration_sec;               /**< Overlap duration in seconds. */
+	int qth1_is_sunrise;            /**< 1 if QTH1 is at sunrise, 0 if sunset. */
+	int qth2_is_sunrise;            /**< 1 if QTH2 is at sunrise, 0 if sunset. */
 };
 
 /**
@@ -245,6 +294,13 @@ int sunriset_date_cmp(const struct sunriset_date *a,
 int sunriset_date_next(struct sunriset_date *d);
 
 /**
+ * @brief Decrement a calendar date in place by one day.
+ * @param d Date structure to decrement.
+ * @return SUNRISET_OK on success, or SUNRISET_ERR_DATE if invalid/underflow.
+ */
+int sunriset_date_prev(struct sunriset_date *d);
+
+/**
  * @brief Compute the Julian Day at 00:00:00 UTC for a calendar date.
  * @param d Pointer to valid calendar date.
  * @return Julian Day number, or NAN if @p d is invalid.
@@ -313,6 +369,31 @@ int sunriset_dst_offset_at(const struct sunriset_dst *dst, int base_tz_sec,
 int sunriset_dst_eu(int year, int base_tz_sec, struct sunriset_dst *dst);
 
 /**
+ * @brief Populate standardized US/North American DST rules for a given year.
+ *
+ * US DST begins on the 2nd Sunday of March at 02:00 local standard time
+ * and ends on the 1st Sunday of November at 02:00 local DST time (+01:00).
+ *
+ * @param year Gregorian year (1583..9999).
+ * @param base_tz_sec Base standard timezone offset in seconds (-43200..+50400).
+ * @param dst Output DST configuration structure.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_dst_us(int year, int base_tz_sec, struct sunriset_dst *dst);
+
+/**
+ * @brief Compute great-circle distance and bearings between two coordinates.
+ * @param lat1 Origin latitude in degrees (-90..+90).
+ * @param lon1 Origin longitude in degrees (-180..+180).
+ * @param lat2 Destination latitude in degrees (-90..+90).
+ * @param lon2 Destination longitude in degrees (-180..+180).
+ * @param out Output great-circle path metrics.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_geodesic(double lat1, double lon1, double lat2, double lon2,
+		      struct sunriset_path *out);
+
+/**
  * @brief Decode a 4-, 6-, or 8-character Maidenhead grid locator to center lat/lon.
  * @param grid Null-terminated Maidenhead locator string (case-insensitive).
  * @param lat Output latitude in decimal degrees.
@@ -353,6 +434,38 @@ int sunriset_calc(const struct sunriset_date *d,
 		  struct sunriset_result *res);
 
 /**
+ * @brief Calculate instantaneous solar azimuth, elevation, and subsolar point.
+ * @param utc_epoch UTC Unix epoch timestamp in seconds.
+ * @param lat Observer latitude in degrees (-90..+90).
+ * @param lon Observer longitude in degrees (-180..+180).
+ * @param out Output instantaneous sky position.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_solar_position(int64_t utc_epoch, double lat, double lon,
+			    struct sunriset_sky_pos *out);
+
+/**
+ * @brief Find overlapping greyline windows between two locations on a date.
+ *
+ * Evaluates greyline bands centered on sunrise and sunset (+/- @p half_window_min)
+ * at both locations and reports any overlapping UTC intervals.
+ *
+ * @param d Target calendar date (evaluated in @p p1's timezone).
+ * @param p1 Origin QTH parameters.
+ * @param p2 Target DX QTH parameters.
+ * @param half_window_min Half-width of each greyline band in minutes (e.g. 30.0).
+ * @param out Array of up to 4 overlapping windows.
+ * @param count Output number of overlapping windows found (0..4).
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_greyline_overlap(const struct sunriset_date *d,
+			      const struct sunriset_params *p1,
+			      const struct sunriset_params *p2,
+			      double half_window_min,
+			      struct sunriset_greyline_window out[4],
+			      size_t *count);
+
+/**
  * @brief Return the display name for a solstice or equinox event.
  * @param s Season enum value.
  * @return Static null-terminated event name.
@@ -384,6 +497,41 @@ const char *sunriset_moon_phase_name(enum sunriset_moon_phase phase);
  * @return Static null-terminated short phase label.
  */
 const char *sunriset_moon_phase_short(enum sunriset_moon_phase phase);
+
+/**
+ * @brief Return a UTF-8 Moon phase glyph for a lunar phase.
+ * @param phase Lunar phase enum value.
+ * @return Static null-terminated UTF-8 Moon emoji string.
+ */
+const char *sunriset_moon_phase_icon(enum sunriset_moon_phase phase);
+
+/**
+ * @brief Calculate instantaneous lunar azimuth, elevation, illumination, and sublunar point.
+ * @param utc_epoch UTC Unix epoch timestamp in seconds.
+ * @param lat Observer latitude in degrees (-90..+90).
+ * @param lon Observer longitude in degrees (-180..+180).
+ * @param out Output instantaneous sky position.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_moon_position(int64_t utc_epoch, double lat, double lon,
+			   struct sunriset_sky_pos *out);
+
+/**
+ * @brief Find major lunar phase instants (New, First Quarter, Full, Last Quarter) in a UTC range.
+ * @param start_utc Range start (inclusive) in UTC epoch seconds.
+ * @param end_utc Range end (inclusive) in UTC epoch seconds.
+ * @param tz_offset_sec Base UTC offset in seconds for local timestamp formatting.
+ * @param dst Optional DST configuration (may be NULL).
+ * @param out Output array of lunar phase events.
+ * @param max_out Capacity of @p out array.
+ * @param count Output number of events written.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_moon_phases_in_range(int64_t start_utc, int64_t end_utc,
+				  int tz_offset_sec,
+				  const struct sunriset_dst *dst,
+				  struct sunriset_moon_phase_event *out,
+				  size_t max_out, size_t *count);
 
 /**
  * @brief Calculate lunar illumination, quarter, phase, moonrise, and moonset.

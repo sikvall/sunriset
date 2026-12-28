@@ -321,6 +321,150 @@ static void test_moon(void)
 	}
 }
 
+static void test_new_features(void)
+{
+	struct sunriset_date d;
+	struct sunriset_dst dst;
+	struct sunriset_path path;
+	struct sunriset_params p, p2;
+	struct sunriset_result r;
+	struct sunriset_sky_pos spos, mpos;
+	struct sunriset_moon_phase_event mps[8];
+	struct sunriset_greyline_window wins[4];
+	size_t count = 0;
+	int64_t ep1 = 0, ep2 = 0;
+	double z_full = 0.0, z_scr = 0.0;
+
+	/* sunriset_date_prev */
+	d = (struct sunriset_date){ 2026, 1, 1 };
+	CHECK(sunriset_date_prev(&d) == SUNRISET_OK, "date_prev jan 1");
+	CHECK(d.year == 2025 && d.month == 12 && d.day == 31,
+	      "date_prev rollover 2025-12-31");
+	d = (struct sunriset_date){ 2024, 3, 1 };
+	CHECK(sunriset_date_prev(&d) == SUNRISET_OK && d.month == 2 &&
+	      d.day == 29, "date_prev leap feb 29");
+	d = (struct sunriset_date){ 1583, 1, 1 };
+	CHECK(sunriset_date_prev(&d) == SUNRISET_ERR_DATE,
+	      "date_prev underflow 1583");
+
+	/* sunriset_dst_us: 2026 -> 2nd Sun Mar (Mar 8), 1st Sun Nov (Nov 1) */
+	CHECK(sunriset_dst_us(2026, -5 * 3600, &dst) == SUNRISET_OK,
+	      "sunriset_dst_us 2026");
+	CHECK(dst.enabled == 1 && dst.offset_sec == 3600, "us dst enabled");
+	CHECK(dst.start.month == 3 && dst.start.day == 8 && dst.start.hour == 2,
+	      "us dst 2026 starts Mar 8 02:00");
+	CHECK(dst.end.month == 11 && dst.end.day == 1 && dst.end.hour == 2,
+	      "us dst 2026 ends Nov 1 02:00");
+
+	/* sunriset_geodesic: JP80tm (~60.52N, 17.62E) -> PM95vq (~35.69N, 139.79E) */
+	{
+		double lat1, lon1, lat2, lon2;
+
+		sunriset_grid_to_latlon("JP80tm", &lat1, &lon1);
+		sunriset_grid_to_latlon("PM95vq", &lat2, &lon2);
+		CHECK(sunriset_geodesic(lat1, lon1, lat2, lon2, &path) ==
+		      SUNRISET_OK, "geodesic JP80tm -> PM95vq");
+		CHECK(path.distance_km > 8000.0 && path.distance_km < 8250.0,
+		      "Stockholm-Tokyo distance ~8100 km");
+		CHECK(path.bearing_short_deg > 35.0 &&
+		      path.bearing_short_deg < 55.0,
+		      "Stockholm-Tokyo short-path NE");
+		CHECK(fabs(fmod(path.bearing_short_deg + 180.0, 360.0) -
+			   path.bearing_long_deg) < 0.01,
+		      "long-path = short-path + 180");
+	}
+
+	/* Solar azimuths, noon elevation, and screening height */
+	memset(&p, 0, sizeof(p));
+	p.lat = 60.5;
+	p.lon = 17.6;
+	p.tz_offset_sec = 3600;
+	p.event = SUNRISET_EVENT_OFFICIAL;
+	d = (struct sunriset_date){ 2026, 3, 20 };
+	CHECK(sunriset_calc(&d, &p, &r) == SUNRISET_OK, "equinox calc");
+	CHECK(fabs(r.sunrise_az_deg - 90.0) < 2.0, "equinox sunrise ~90 deg E");
+	CHECK(fabs(r.sunset_az_deg - 270.0) < 2.0, "equinox sunset ~270 deg W");
+	CHECK(fabs(r.noon_el_deg - 29.5) < 1.0, "equinox noon el ~29.5 deg");
+
+	d = (struct sunriset_date){ 2026, 6, 21 };
+	CHECK(sunriset_calc(&d, &p, &r) == SUNRISET_OK, "solstice calc");
+	CHECK(fabs(r.noon_el_deg - 52.94) < 0.5, "solstice noon el ~52.94 deg");
+
+	p.height_m = 80000.0;
+	p.no_refraction = 1;
+	CHECK(sunriset_calc_zenith(&p, &z_full) == SUNRISET_OK, "80km zenith");
+	p.screening_height_m = 30000.0;
+	CHECK(sunriset_calc_zenith(&p, &z_scr) == SUNRISET_OK,
+	      "80km with 30km screening");
+	CHECK(z_scr < z_full && z_scr > 90.267,
+	      "screening height reduces horizon dip");
+	p.screening_height_m = 90000.0;
+	CHECK(sunriset_calc_zenith(&p, &z_scr) == SUNRISET_ERR_INVALID,
+	      "reject screening_height > height");
+
+	/* sunriset_solar_position & sunriset_moon_position */
+	{
+		struct sunriset_datetime dt = { 2026, 6, 21, 10, 51, 0 };
+
+		sunriset_datetime_to_epoch(&dt, &ep1);
+		CHECK(sunriset_solar_position(ep1, 60.5, 17.6, &spos) ==
+		      SUNRISET_OK, "solar_position solstice noon");
+		CHECK(fabs(spos.elevation_deg - 52.94) < 0.5,
+		      "solar_position elevation ~52.9 deg");
+		CHECK(fabs(spos.subpoint_lat - 23.44) < 0.2,
+		      "subsolar lat ~23.44N on solstice");
+
+		CHECK(sunriset_moon_position(ep1, 60.5, 17.6, &mpos) ==
+		      SUNRISET_OK, "moon_position");
+		CHECK(mpos.azimuth_deg >= 0.0 && mpos.azimuth_deg < 360.0,
+		      "moon azimuth in [0, 360)");
+		CHECK(mpos.illumination_pct >= 0.0 &&
+		      mpos.illumination_pct <= 100.0,
+		      "moon illumination in [0, 100]");
+		CHECK(strlen(sunriset_moon_phase_icon(SUNRISET_MOON_FULL)) == 4,
+		      "moon icon UTF-8");
+	}
+
+	/* sunriset_moon_phases_in_range: Jan 2026 */
+	{
+		struct sunriset_datetime ds = { 2026, 1, 1, 0, 0, 0 };
+		struct sunriset_datetime de = { 2026, 1, 31, 23, 59, 59 };
+		int saw_full = 0, saw_new = 0;
+		size_t i;
+
+		sunriset_datetime_to_epoch(&ds, &ep1);
+		sunriset_datetime_to_epoch(&de, &ep2);
+		CHECK(sunriset_moon_phases_in_range(ep1, ep2, 0, NULL,
+						    mps, 8, &count) ==
+		      SUNRISET_OK, "moon_phases_in_range Jan 2026");
+		CHECK(count == 4, "4 major moon phases in Jan 2026");
+		for (i = 0; i < count; i++) {
+			if (mps[i].phase == SUNRISET_MOON_FULL &&
+			    mps[i].utc.day == 3)
+				saw_full = 1;
+			if (mps[i].phase == SUNRISET_MOON_NEW &&
+			    mps[i].utc.day == 18)
+				saw_new = 1;
+		}
+		CHECK(saw_full, "Full Moon on 2026-01-03");
+		CHECK(saw_new, "New Moon on 2026-01-18");
+	}
+
+	/* sunriset_greyline_overlap */
+	memset(&p, 0, sizeof(p));
+	p.lat = 60.5;
+	p.lon = 17.6;
+	p.tz_offset_sec = 3600;
+	p.event = SUNRISET_EVENT_OFFICIAL;
+	p2 = p;
+	d = (struct sunriset_date){ 2026, 3, 20 };
+	CHECK(sunriset_greyline_overlap(&d, &p, &p2, 30.0, wins, &count) ==
+	      SUNRISET_OK, "greyline overlap self");
+	CHECK(count == 2 && wins[0].duration_sec == 3600 &&
+	      wins[1].duration_sec == 3600,
+	      "self greyline has two 60-min windows");
+}
+
 int main(void)
 {
 	test_calendar_and_tz();
@@ -328,6 +472,7 @@ int main(void)
 	test_solar_reference();
 	test_dst_and_seasons();
 	test_moon();
+	test_new_features();
 
 	printf("libsunriset tests: %d run, %d failed\n",
 	       tests_run, tests_failed);

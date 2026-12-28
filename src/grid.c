@@ -170,3 +170,52 @@ int sunriset_latlon_to_grid(double lat, double lon, int precision,
 	buf[precision] = '\0';
 	return SUNRISET_OK;
 }
+
+/**
+ * @brief Compute great-circle distance and bearings between two coordinates.
+ * @param lat1 Origin latitude in degrees (-90..+90).
+ * @param lon1 Origin longitude in degrees (-180..+180).
+ * @param lat2 Destination latitude in degrees (-90..+90).
+ * @param lon2 Destination longitude in degrees (-180..+180).
+ * @param out Output great-circle path metrics.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_geodesic(double lat1, double lon1, double lat2, double lon2,
+		      struct sunriset_path *out)
+{
+	const double deg2rad = 0.017453292519943295769236907684886;
+	const double rad2deg = 57.295779513082320876798154814105;
+	double phi1, phi2, dphi, dlam, sin_dp, sin_dl, a, c, y, x, brg;
+
+	if (!out)
+		return SUNRISET_ERR_NULL;
+	if (isnan(lat1) || isnan(lon1) || isnan(lat2) || isnan(lon2) ||
+	    lat1 < -90.0 || lat1 > 90.0 || lon1 < -180.0 || lon1 > 180.0 ||
+	    lat2 < -90.0 || lat2 > 90.0 || lon2 < -180.0 || lon2 > 180.0)
+		return SUNRISET_ERR_RANGE;
+
+	phi1 = lat1 * deg2rad;
+	phi2 = lat2 * deg2rad;
+	dphi = (lat2 - lat1) * deg2rad;
+	dlam = (lon2 - lon1) * deg2rad;
+
+	sin_dp = sin(dphi * 0.5);
+	sin_dl = sin(dlam * 0.5);
+	a = sin_dp * sin_dp + cos(phi1) * cos(phi2) * sin_dl * sin_dl;
+	if (a > 1.0)
+		a = 1.0;
+	if (a < 0.0)
+		a = 0.0;
+	c = 2.0 * atan2(sqrt(a), sqrt(1.0 - a));
+
+	out->distance_km = (SUNRISET_EARTH_RADIUS_M / 1000.0) * c;
+	out->distance_mi = out->distance_km / 1.609344;
+
+	y = sin(dlam) * cos(phi2);
+	x = cos(phi1) * sin(phi2) - sin(phi1) * cos(phi2) * cos(dlam);
+	brg = fmod(atan2(y, x) * rad2deg + 360.0, 360.0);
+	out->bearing_short_deg = brg;
+	out->bearing_long_deg = fmod(brg + 180.0, 360.0);
+
+	return SUNRISET_OK;
+}

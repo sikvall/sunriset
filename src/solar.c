@@ -31,6 +31,36 @@ static double norm_deg(double deg)
 }
 
 /**
+ * @brief Normalize an angle in degrees to [-180, 180).
+ * @param deg Angle in degrees.
+ * @return Normalized angle in [-180, 180).
+ */
+static double norm_lon_180(double deg)
+{
+	double r = fmod(deg + 180.0, 360.0);
+
+	if (r < 0.0)
+		r += 360.0;
+	return r - 180.0;
+}
+
+/**
+ * @brief Compute compass azimuth (0..360 deg from North) from lat, dec, and hour angle.
+ * @param lat_rad Observer latitude in radians.
+ * @param decl_rad Body declination in radians.
+ * @param ha_rad Hour angle in radians (negative East/morning, positive West/afternoon).
+ * @return Azimuth in degrees [0, 360).
+ */
+static double calc_azimuth_deg(double lat_rad, double decl_rad, double ha_rad)
+{
+	double east = -cos(decl_rad) * sin(ha_rad);
+	double north = sin(decl_rad) * cos(lat_rad) -
+		       cos(decl_rad) * sin(lat_rad) * cos(ha_rad);
+
+	return norm_deg(atan2(east, north) * RAD_TO_DEG);
+}
+
+/**
  * @brief Compute apparent solar longitude, declination, and equation of time.
  * @param jd Julian Day number.
  * @param lambda_deg Optional output apparent solar longitude in degrees.
@@ -108,6 +138,11 @@ int sunriset_calc_zenith(const struct sunriset_params *p, double *zenith_deg)
 		return SUNRISET_ERR_NULL;
 	if (p->height_m < 0.0 || isnan(p->height_m) || isinf(p->height_m))
 		return SUNRISET_ERR_RANGE;
+	if (p->screening_height_m < 0.0 || isnan(p->screening_height_m) ||
+	    isinf(p->screening_height_m))
+		return SUNRISET_ERR_RANGE;
+	if (p->screening_height_m > 0.0 && p->screening_height_m > p->height_m)
+		return SUNRISET_ERR_INVALID;
 
 	switch (p->event) {
 	case SUNRISET_EVENT_OFFICIAL:
@@ -116,17 +151,20 @@ int sunriset_calc_zenith(const struct sunriset_params *p, double *zenith_deg)
 			SUNRISET_ZENITH_OFFICIAL;
 		break;
 	case SUNRISET_EVENT_CIVIL:
-		if (p->height_m > 0.0 || p->no_refraction)
+		if (p->height_m > 0.0 || p->screening_height_m > 0.0 ||
+		    p->no_refraction)
 			return SUNRISET_ERR_INVALID;
 		*zenith_deg = SUNRISET_ZENITH_CIVIL;
 		return SUNRISET_OK;
 	case SUNRISET_EVENT_NAUTICAL:
-		if (p->height_m > 0.0 || p->no_refraction)
+		if (p->height_m > 0.0 || p->screening_height_m > 0.0 ||
+		    p->no_refraction)
 			return SUNRISET_ERR_INVALID;
 		*zenith_deg = SUNRISET_ZENITH_NAUTICAL;
 		return SUNRISET_OK;
 	case SUNRISET_EVENT_ASTRONOMICAL:
-		if (p->height_m > 0.0 || p->no_refraction)
+		if (p->height_m > 0.0 || p->screening_height_m > 0.0 ||
+		    p->no_refraction)
 			return SUNRISET_ERR_INVALID;
 		*zenith_deg = SUNRISET_ZENITH_ASTRONOMICAL;
 		return SUNRISET_OK;
@@ -143,8 +181,11 @@ int sunriset_calc_zenith(const struct sunriset_params *p, double *zenith_deg)
 	}
 
 	if (p->height_m > 0.0) {
-		double ratio = SUNRISET_EARTH_RADIUS_M /
+		double ratio = (SUNRISET_EARTH_RADIUS_M +
+				p->screening_height_m) /
 			       (SUNRISET_EARTH_RADIUS_M + p->height_m);
+		if (ratio > 1.0)
+			ratio = 1.0;
 		dip = acos(ratio) * RAD_TO_DEG;
 	}
 
@@ -296,6 +337,7 @@ int sunriset_calc(const struct sunriset_date *d,
 		noon_utc_min = 720.0 - 4.0 * p->lon - eot + day_shift_min;
 	}
 	fill_time(&res->noon, noon_utc_min * 60.0, date_epoch_utc, p);
+	res->noon_el_deg = 90.0 - fabs(p->lat - decl * RAD_TO_DEG);
 
 	/* Guard extreme orbital heights where zenith >= 180 deg */
 	if (zenith_deg >= 180.0) {
@@ -321,53 +363,67 @@ int sunriset_calc(const struct sunriset_date *d,
 	}
 
 	/* Refine sunrise (2 passes at estimated sunrise instant) */
-	rise_utc_min = noon_utc_min - 4.0 * ha_deg;
-	for (iter = 0; iter < 2; iter++) {
-		double r_ha = 0.0;
+	{
+		double r_ha = ha_deg;
+		double r_decl = decl;
 
-		solar_position(jd0 + rise_utc_min / 1440.0, &decl, &eot);
-		state = solve_hour_angle(lat_rad, decl, zenith_rad, &r_ha);
-		if (state != 0)
-			break;
-		rise_utc_min = 720.0 - 4.0 * (p->lon + r_ha) - eot +
-			       day_shift_min;
-	}
-	if (state > 0) {
-		res->status = SUNRISET_STATUS_POLAR_DAY;
-		res->daylight_sec = 86400.0;
-		res->night_sec = 0.0;
-		return SUNRISET_OK;
-	}
-	if (state < 0) {
-		res->status = SUNRISET_STATUS_POLAR_NIGHT;
-		res->daylight_sec = 0.0;
-		res->night_sec = 86400.0;
-		return SUNRISET_OK;
+		rise_utc_min = noon_utc_min - 4.0 * ha_deg;
+		for (iter = 0; iter < 2; iter++) {
+			solar_position(jd0 + rise_utc_min / 1440.0,
+				       &r_decl, &eot);
+			state = solve_hour_angle(lat_rad, r_decl,
+						 zenith_rad, &r_ha);
+			if (state != 0)
+				break;
+			rise_utc_min = 720.0 - 4.0 * (p->lon + r_ha) - eot +
+				       day_shift_min;
+		}
+		if (state > 0) {
+			res->status = SUNRISET_STATUS_POLAR_DAY;
+			res->daylight_sec = 86400.0;
+			res->night_sec = 0.0;
+			return SUNRISET_OK;
+		}
+		if (state < 0) {
+			res->status = SUNRISET_STATUS_POLAR_NIGHT;
+			res->daylight_sec = 0.0;
+			res->night_sec = 86400.0;
+			return SUNRISET_OK;
+		}
+		res->sunrise_az_deg = calc_azimuth_deg(lat_rad, r_decl,
+						       -r_ha * DEG_TO_RAD);
 	}
 
 	/* Refine sunset (2 passes at estimated sunset instant) */
-	set_utc_min = noon_utc_min + 4.0 * ha_deg;
-	for (iter = 0; iter < 2; iter++) {
-		double s_ha = 0.0;
+	{
+		double s_ha = ha_deg;
+		double s_decl = decl;
 
-		solar_position(jd0 + set_utc_min / 1440.0, &decl, &eot);
-		state = solve_hour_angle(lat_rad, decl, zenith_rad, &s_ha);
-		if (state != 0)
-			break;
-		set_utc_min = 720.0 - 4.0 * (p->lon - s_ha) - eot +
-			      day_shift_min;
-	}
-	if (state > 0) {
-		res->status = SUNRISET_STATUS_POLAR_DAY;
-		res->daylight_sec = 86400.0;
-		res->night_sec = 0.0;
-		return SUNRISET_OK;
-	}
-	if (state < 0) {
-		res->status = SUNRISET_STATUS_POLAR_NIGHT;
-		res->daylight_sec = 0.0;
-		res->night_sec = 86400.0;
-		return SUNRISET_OK;
+		set_utc_min = noon_utc_min + 4.0 * ha_deg;
+		for (iter = 0; iter < 2; iter++) {
+			solar_position(jd0 + set_utc_min / 1440.0,
+				       &s_decl, &eot);
+			state = solve_hour_angle(lat_rad, s_decl,
+						 zenith_rad, &s_ha);
+			if (state != 0)
+				break;
+			set_utc_min = 720.0 - 4.0 * (p->lon - s_ha) - eot +
+				      day_shift_min;
+		}
+		if (state > 0) {
+			res->status = SUNRISET_STATUS_POLAR_DAY;
+			res->daylight_sec = 86400.0;
+			res->night_sec = 0.0;
+			return SUNRISET_OK;
+		}
+		if (state < 0) {
+			res->status = SUNRISET_STATUS_POLAR_NIGHT;
+			res->daylight_sec = 0.0;
+			res->night_sec = 86400.0;
+			return SUNRISET_OK;
+		}
+		res->sunset_az_deg = calc_azimuth_deg(lat_rad, s_decl,
+						      s_ha * DEG_TO_RAD);
 	}
 
 	res->status = SUNRISET_STATUS_NORMAL;
@@ -511,5 +567,185 @@ int sunriset_seasons_for_year(int year, int tz_offset_sec,
 					   &out[i].local);
 	}
 
+	return SUNRISET_OK;
+}
+
+/**
+ * @brief Calculate instantaneous solar azimuth, elevation, and subsolar point.
+ * @param utc_epoch UTC Unix epoch timestamp in seconds.
+ * @param lat Observer latitude in degrees (-90..+90).
+ * @param lon Observer longitude in degrees (-180..+180).
+ * @param out Output instantaneous sky position.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_solar_position(int64_t utc_epoch, double lat, double lon,
+			    struct sunriset_sky_pos *out)
+{
+	double jd, decl_rad, eot_min, utc_min, tst, ha_deg, ha_rad, lat_rad;
+	double sin_el;
+
+	if (!out)
+		return SUNRISET_ERR_NULL;
+	if (isnan(lat) || isnan(lon) ||
+	    lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
+		return SUNRISET_ERR_RANGE;
+
+	jd = (double)utc_epoch / 86400.0 + 2440587.5;
+	solar_position(jd, &decl_rad, &eot_min);
+
+	utc_min = fmod((double)utc_epoch / 60.0, 1440.0);
+	if (utc_min < 0.0)
+		utc_min += 1440.0;
+
+	tst = utc_min + eot_min + 4.0 * lon;
+	ha_deg = norm_lon_180(tst / 4.0 - 180.0);
+	ha_rad = ha_deg * DEG_TO_RAD;
+	lat_rad = lat * DEG_TO_RAD;
+
+	sin_el = sin(lat_rad) * sin(decl_rad) +
+		 cos(lat_rad) * cos(decl_rad) * cos(ha_rad);
+	if (sin_el > 1.0)
+		sin_el = 1.0;
+	if (sin_el < -1.0)
+		sin_el = -1.0;
+
+	memset(out, 0, sizeof(*out));
+	out->elevation_deg = asin(sin_el) * RAD_TO_DEG;
+	out->azimuth_deg = calc_azimuth_deg(lat_rad, decl_rad, ha_rad);
+	out->declination_deg = decl_rad * RAD_TO_DEG;
+	out->subpoint_lat = decl_rad * RAD_TO_DEG;
+	out->subpoint_lon = norm_lon_180((720.0 - utc_min - eot_min) / 4.0);
+	return SUNRISET_OK;
+}
+
+/**
+ * @brief Find overlapping greyline windows between two locations on a date.
+ * @param d Target calendar date.
+ * @param p1 Origin QTH parameters.
+ * @param p2 Target DX QTH parameters.
+ * @param half_window_min Half-width of each greyline band in minutes (> 0).
+ * @param out Output array of up to 4 overlapping windows.
+ * @param count Output count of overlaps found.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_greyline_overlap(const struct sunriset_date *d,
+			      const struct sunriset_params *p1,
+			      const struct sunriset_params *p2,
+			      double half_window_min,
+			      struct sunriset_greyline_window out[4],
+			      size_t *count)
+{
+	struct sunriset_result r1;
+	struct sunriset_datetime dt0;
+	int64_t ep0, half_sec;
+	int64_t ev1_t[2];
+	int ev1_rise[2];
+	int n1 = 0;
+	int64_t ev2_t[6];
+	int ev2_rise[6];
+	int n2 = 0;
+	int err, i, j, off;
+	size_t found = 0;
+
+	if (!d || !p1 || !p2 || !out || !count)
+		return SUNRISET_ERR_NULL;
+	if (isnan(half_window_min) || isinf(half_window_min) ||
+	    half_window_min <= 0.0 || half_window_min > 360.0)
+		return SUNRISET_ERR_RANGE;
+
+	*count = 0;
+	err = sunriset_calc(d, p1, &r1);
+	if (err != SUNRISET_OK)
+		return err;
+
+	dt0 = (struct sunriset_datetime){ d->year, d->month, d->day, 0, 0, 0 };
+	err = sunriset_datetime_to_epoch(&dt0, &ep0);
+	if (err != SUNRISET_OK)
+		return err;
+
+	if (r1.status == SUNRISET_STATUS_NORMAL) {
+		if (r1.sunrise.valid) {
+			ev1_t[n1] = ep0 + (int64_t)llround(r1.sunrise.utc_sec);
+			ev1_rise[n1++] = 1;
+		}
+		if (r1.sunset.valid) {
+			ev1_t[n1] = ep0 + (int64_t)llround(r1.sunset.utc_sec);
+			ev1_rise[n1++] = 0;
+		}
+	}
+
+	/* Evaluate QTH2 across d-1, d, d+1 to cover any timezone shift */
+	for (off = -1; off <= 1; off++) {
+		struct sunriset_date d2 = *d;
+		struct sunriset_result r2;
+		int64_t ep2;
+
+		if (off == -1 && sunriset_date_prev(&d2) != SUNRISET_OK)
+			continue;
+		if (off == 1 && sunriset_date_next(&d2) != SUNRISET_OK)
+			continue;
+		err = sunriset_calc(&d2, p2, &r2);
+		if (err != SUNRISET_OK)
+			return err;
+		if (r2.status != SUNRISET_STATUS_NORMAL)
+			continue;
+		ep2 = ep0 + (int64_t)off * 86400;
+		if (r2.sunrise.valid && n2 < 6) {
+			ev2_t[n2] = ep2 + (int64_t)llround(r2.sunrise.utc_sec);
+			ev2_rise[n2++] = 1;
+		}
+		if (r2.sunset.valid && n2 < 6) {
+			ev2_t[n2] = ep2 + (int64_t)llround(r2.sunset.utc_sec);
+			ev2_rise[n2++] = 0;
+		}
+	}
+
+	half_sec = (int64_t)llround(half_window_min * 60.0);
+
+	for (i = 0; i < n1; i++) {
+		int64_t s1 = ev1_t[i] - half_sec;
+		int64_t e1 = ev1_t[i] + half_sec;
+
+		for (j = 0; j < n2; j++) {
+			int64_t s2 = ev2_t[j] - half_sec;
+			int64_t e2 = ev2_t[j] + half_sec;
+			int64_t ov_s = (s1 > s2) ? s1 : s2;
+			int64_t ov_e = (e1 < e2) ? e1 : e2;
+
+			if (ov_e > ov_s && found < 4) {
+				int dst_s = sunriset_dst_offset_at(
+					&p1->dst, p1->tz_offset_sec, ov_s);
+				int dst_e = sunriset_dst_offset_at(
+					&p1->dst, p1->tz_offset_sec, ov_e);
+
+				out[found].start_utc = ov_s;
+				out[found].end_utc = ov_e;
+				out[found].duration_sec = (int)(ov_e - ov_s);
+				out[found].qth1_is_sunrise = ev1_rise[i];
+				out[found].qth2_is_sunrise = ev2_rise[j];
+				sunriset_epoch_to_datetime(
+					ov_s + p1->tz_offset_sec + dst_s,
+					&out[found].start_local);
+				sunriset_epoch_to_datetime(
+					ov_e + p1->tz_offset_sec + dst_e,
+					&out[found].end_local);
+				found++;
+			}
+		}
+	}
+
+	/* Sort chronologically by start_utc */
+	for (i = 0; i < (int)found; i++) {
+		for (j = i + 1; j < (int)found; j++) {
+			if (out[j].start_utc < out[i].start_utc) {
+				struct sunriset_greyline_window tmp = out[i];
+
+				out[i] = out[j];
+				out[j] = tmp;
+			}
+		}
+	}
+
+	*count = found;
 	return SUNRISET_OK;
 }

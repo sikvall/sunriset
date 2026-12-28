@@ -1,0 +1,176 @@
+.TH SUNRISET 1 "2026-12-28" "sunriset 1.0.0" "User Commands"
+.SH NAME
+sunriset \- solar sunrise/sunset, twilight, lunar, greyline, and sky ephemeris calculator
+.SH SYNOPSIS
+.B sunriset
+[\fB\-\-lat\fR \fIDEG\fR \fB\-\-long\fR \fIDEG\fR | \fB\-g\fR \fIGRID\fR]
+[\fIDATE OPTIONS\fR]
+[\fIOPTIONS\fR]
+.SH DESCRIPTION
+.B sunriset
+calculates sunrise, sunset, solar noon, twilight, solstices, equinoxes, lunar
+illumination/quarter/phases/rise/set, instantaneous Sun/Moon azimuth and
+elevation, photography golden/blue hour windows, dual-grid amateur radio
+greyline overlaps, and an ASCII/Unicode world terminator map.
+.PP
+Default location and preferences may be stored in
+.I ~/.sunrisetrc
+or
+.I ~/.config/sunriset/config
+(or
+.IR $XDG_CONFIG_HOME/sunriset/config ),
+or provided via
+.B SUNRISET_*
+environment variables.
+.SH OPTIONS
+.SS Location Options
+.TP
+.BI \-\-lat " deg"
+Latitude in decimal degrees (\-90..+90, optional N/S suffix) or DMS
+(e.g. \fB60d30'00"N\fR, \fB60°30'00"N\fR).
+.TP
+.BI \-\-long " deg" "\fR, \fB\-\-lon " deg
+Longitude in decimal degrees (\-180..+180, optional E/W suffix) or DMS.
+.TP
+.BI \-g ", " \-\-grid " locator"
+4-, 6-, or 8-character Maidenhead grid locator (e.g. \fBJP80tm\fR).
+.TP
+.BI \-\-dx " grid|lat,lon"
+Target DX location for great-circle distance, short/long-path bearings, and
+overlapping greyline windows (also plotted on \fB\-\-map\fR).
+.TP
+.BI \-\-greyline\-window " min"
+Half-width in minutes around sunrise/sunset for \fB\-\-dx\fR overlap detection
+(default: 30).
+.SS Date Options
+.TP
+.BI \-d ", " \-\-date " date"
+Single date (\fBYYYY\-MM\-DD\fR, \fBYYYYMMDD\fR, \fBYYMMDD\fR, \fBDD\-MM\-YY\fR,
+or \fBMM/DD/YY\fR).
+.TP
+.BI \-\-date\-start " date"
+Start date of a custom range.
+.TP
+.BI \-\-date\-end " date"
+End date of a custom range (default: today).
+.TP
+.BI \-m ", " \-\-month " [list]"
+Single month or comma-separated list (e.g. \fBjan,jun,dec\fR or \fB1,6,12\fR).
+.TP
+.BI \-y ", " \-\-year " [year]"
+Full calendar year (\fBYYYY\fR or \fBYY\fR), or year qualifier for \fB\-\-month\fR.
+.SS Time Zone & DST Options
+.TP
+.BR \-u ", " \-\-utc
+Output times in UTC.
+.TP
+.BI \-t ", " \-\-tz " offset|local"
+Explicit UTC offset (\fB[+\-]HH[:MM]\fR) or \fBlocal\fR for OS timezone.
+.TP
+.B \-\-eu\-dst
+Standardized EU DST (last Sunday of March/October at 01:00 UTC, +01:00).
+.TP
+.B \-\-us\-dst
+Standardized US/North American DST (2nd Sunday of March, 1st Sunday of November).
+.TP
+.BI \-\-dst\-start " dt" "\fR, \fB\-\-dst\-end " dt "\fR, \fB\-\-dst\-offset " off
+Manual DST transition window and shift amount.
+.SS Solar, Lunar, Ionospheric & Height Options
+.TP
+.BI \-H ", " \-\-height " val"
+Observer height above sea level for horizon dip (\fBm\fR, \fBk\fR/\fBkm\fR,
+\fBft\fR, \fBmi\fR).
+.TP
+.BI \-\-screening\-height " val"
+Tangent screening altitude (e.g. \fB30km\fR ozone layer for UV D-layer sunrise).
+.TP
+.BI \-\-layer " d|e|f2"
+Ionospheric layer preset (\fBd\fR=80km, \fBe\fR=110km, \fBf2\fR=300km,
+without tropospheric refraction).
+.TP
+.BR \-c ", " \-\-civil ", " \-n ", " \-\-nautical ", " \-a ", " \-\-astronomical
+Twilight presets (\-6\(de, \-12\(de, \-18\(de).
+.TP
+.BI \-\-twilight " type"
+One of \fBofficial\fR, \fBcivil\fR, \fBnautical\fR, \fBastronomical\fR.
+.TP
+.BI \-\-angle " deg"
+Custom solar elevation angle (\-89.9..+89.9).
+.TP
+.B \-\-no\-refraction
+Omit 34' atmospheric refraction for official sunrise/sunset.
+.TP
+.BR \-M ", " \-\-moon
+Include moonrise, moonset, illumination %, lunar quarter, and major Moon phases.
+.TP
+.B \-\-moon\-icons
+Show Unicode Moon phase glyphs in table output.
+.SS Special Modes
+.TP
+.B \-\-now
+Instantaneous sky snapshot (Sun/Moon azimuth & elevation, sky state, countdown,
+daylight delta).
+.TP
+.BI \-\-at " HH:MM[:SS]"
+Evaluate sky snapshot or \fB\-\-map\fR at a specific local time.
+.TP
+.B \-\-photo
+Photography morning/evening Blue Hour and Golden Hour windows.
+.TP
+.B \-\-map
+Render a high-resolution Unicode half-block world greyline & solar terminator map
+(combinable with \fB\-\-now\fR).
+.TP
+.BI \-\-watch " [min]"
+Continuously refresh output every \fImin\fR minutes (default: 1 minute;
+accepts fractional minutes). Exits cleanly on Ctrl+C.
+.SS Output Options
+.TP
+.BI \-f ", " \-\-format " fmt"
+Output format: \fBtable\fR (default), \fBcsv\fR, or \fBjson\fR.
+.TP
+.BR \-j ", " \-\-json
+Shorthand for \fB\-\-format json\fR.
+.TP
+.BI \-C ", " \-\-columns " list"
+Comma-separated columns: \fBdate\fR, \fBsunrise\fR (\fBdawn\fR), \fBsunset\fR
+(\fBdusk\fR), \fBnoon\fR, \fBdaylight\fR, \fBnight\fR, \fBsunrise_az\fR,
+\fBsunset_az\fR, \fBnoon_el\fR, \fBdelta\fR, \fBbar\fR, \fBmoonrise\fR,
+\fBmoonset\fR, \fBmoon\fR, \fBstatus\fR.
+.TP
+.BR \-s ", " \-\-seconds
+Include seconds (\fBHH:MM:SS\fR).
+.TP
+.B \-\-no\-header
+Suppress headers, monthly banners, and footers.
+.TP
+.B \-\-color
+Force ANSI terminal colors (useful with \fBwatch \-c\fR or pipes).
+.TP
+.B \-\-no\-color
+Disable ANSI terminal colors.
+.SH ENVIRONMENT
+.BR SUNRISET_GRID ,
+.BR SUNRISET_LAT ,
+.BR SUNRISET_LONG ,
+.BR SUNRISET_TZ ,
+.BR SUNRISET_DST ,
+.BR SUNRISET_HEIGHT ,
+.BR SUNRISET_FORMAT ,
+.BR SUNRISET_COLUMNS .
+.SH FILES
+.I ~/.sunrisetrc
+.br
+.I ~/.config/sunriset/config
+.SH EXAMPLES
+.nf
+sunriset \-g JP80tm \-\-now
+sunriset \-g JP80tm \-m jun \-C date,sunrise,sunset,noon_el,delta,bar
+sunriset \-g JP80tm \-\-dx PM95vq \-\-map
+sunriset \-g JP80tm \-\-layer d \-\-screening\-height 30km
+sunriset \-g JP80tm \-\-photo \-d 2026\-06\-21
+.fi
+.SH AUTHOR
+T\(a:pp-Anders Sikvall <anders@sikvall.se>
+.SH LICENSE
+MIT License.

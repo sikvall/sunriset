@@ -173,6 +173,33 @@ int sunriset_date_next(struct sunriset_date *d)
 }
 
 /**
+ * @brief Decrement a calendar date by one day.
+ * @param d Date structure to decrement in place.
+ * @return SUNRISET_OK on success, or SUNRISET_ERR_DATE on error.
+ */
+int sunriset_date_prev(struct sunriset_date *d)
+{
+	if (!sunriset_date_valid(d))
+		return SUNRISET_ERR_DATE;
+
+	if (d->day > 1) {
+		d->day--;
+	} else {
+		if (d->month > 1) {
+			d->month--;
+			d->day = sunriset_days_in_month(d->year, d->month);
+		} else {
+			if (d->year <= 1583)
+				return SUNRISET_ERR_DATE;
+			d->year--;
+			d->month = 12;
+			d->day = 31;
+		}
+	}
+	return SUNRISET_OK;
+}
+
+/**
  * @brief Convert a Gregorian civil date to days since 1970-01-01.
  *
  * Uses Howard Hinnant's proleptic Gregorian algorithm.
@@ -439,5 +466,55 @@ int sunriset_dst_eu(int year, int base_tz_sec, struct sunriset_dst *dst)
 	sunriset_epoch_to_datetime(start_ep + base_tz_sec, &dst->start);
 	sunriset_epoch_to_datetime(end_ep + base_tz_sec + dst->offset_sec,
 				   &dst->end);
+	return SUNRISET_OK;
+}
+
+/**
+ * @brief Find the day-of-month of the nth Sunday (1-based) in a month.
+ * @param year Gregorian year.
+ * @param month Month (1..12).
+ * @param nth 1 for first Sunday, 2 for second Sunday, etc.
+ * @return Day of month (1..31).
+ */
+static int nth_sunday(int year, int month, int nth)
+{
+	int64_t days = days_from_civil(year, month, 1);
+	int dow = (int)((days + 4) % 7);
+	int first_sun;
+
+	if (dow < 0)
+		dow += 7;
+	first_sun = 1 + ((7 - dow) % 7);
+	return first_sun + (nth - 1) * 7;
+}
+
+/**
+ * @brief Populate standardized US/North American DST rules for a given year.
+ *
+ * US DST begins on the 2nd Sunday of March at 02:00 local standard time
+ * and ends on the 1st Sunday of November at 02:00 local DST time (+01:00).
+ *
+ * @param year Gregorian year (1583..9999).
+ * @param base_tz_sec Base standard timezone offset in seconds.
+ * @param dst Output DST configuration structure.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_dst_us(int year, int base_tz_sec, struct sunriset_dst *dst)
+{
+	if (!dst)
+		return SUNRISET_ERR_NULL;
+	if (year < 1583 || year > 9999)
+		return SUNRISET_ERR_RANGE;
+	if (base_tz_sec < -43200 || base_tz_sec > 50400)
+		return SUNRISET_ERR_RANGE;
+
+	dst->enabled = 1;
+	dst->offset_sec = 3600;
+	dst->start = (struct sunriset_datetime){
+		year, 3, nth_sunday(year, 3, 2), 2, 0, 0
+	};
+	dst->end = (struct sunriset_datetime){
+		year, 11, nth_sunday(year, 11, 1), 2, 0, 0
+	};
 	return SUNRISET_OK;
 }

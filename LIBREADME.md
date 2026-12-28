@@ -2,23 +2,31 @@
 
 `libsunriset` is a pure ISO C11 (`-std=c11`), thread-safe, zero-dependency (beyond `<math.h>` / `-lm`) library for calculating:
 
-- **Solar sunrise, sunset, solar noon, daylight, and night length** (NOAA / Jean Meeus algorithm)
+- **Solar sunrise, sunset, solar noon, azimuths, max noon elevation, daylight, and night length** (NOAA / Jean Meeus algorithm)
 - **Civil, nautical, astronomical twilight**, and custom solar elevation angles
-- **Observer height horizon dip** (including high-altitude / ionospheric D-layer sunrise with optional `--no-refraction`)
+- **Observer height horizon dip & tangent screening altitude** (including high-altitude / ionospheric D/E/F2-layer sunrise with optional `no_refraction` and `screening_height_m`)
+- **Instantaneous solar & lunar sky positions** (azimuth, elevation, declination, subsolar/sublunar point, lunar illumination)
 - **Solstices and equinoxes** (Meeus Ch. 27)
-- **Lunar illumination percentage, quarter (`Q1`–`Q4`), phase, moonrise, and moonset**
+- **Lunar illumination percentage, quarter (`Q1`–`Q4`), phase names & UTF-8 glyphs, moonrise, moonset, and exact major Moon phase instants**
 - **Maidenhead grid locator** decoding and encoding (`4`, `6`, or `8` characters)
-- **Gregorian calendar, Julian day, ±7.5° longitude timezone, and manual/EU DST utilities**
+- **Great-circle geodesics & dual-QTH greyline overlap windows** (distance in km/mi, short-path & long-path bearings)
+- **Gregorian calendar, Julian day, ±7.5° longitude timezone, and manual / EU / US DST utilities**
 
 ## Installation & Linking
 
-Build and install the static library (`libsunriset.a`), shared library (`libsunriset.so`), public header (`sunriset.h`), and `pkg-config` file (`sunriset.pc`):
+Build and install the static library (`libsunriset.a`), versioned shared library (`libsunriset.so.1.0.0` with `SONAME` `libsunriset.so.1` and `libsunriset.so` symlinks), public headers (`sunriset.h`, `version.h`), and `pkg-config` file (`sunriset.pc`):
 
 ```sh
 make lib
 sudo make install          # installs under /usr/local by default
 # or:
 make deb && sudo dpkg -i sunriset_1.0.0_amd64.deb
+```
+
+Generate HTML API documentation with Doxygen:
+
+```sh
+make docs                  # outputs to docs/html/index.html
 ```
 
 Compile and link your application with `pkg-config`:
@@ -60,12 +68,15 @@ int main(void)
 	}
 
 	if (res.status == SUNRISET_STATUS_NORMAL) {
-		printf("Sunrise: %02d:%02d:%02d\n",
-		       res.sunrise.hour, res.sunrise.min, res.sunrise.sec);
-		printf("Noon:    %02d:%02d:%02d\n",
-		       res.noon.hour, res.noon.min, res.noon.sec);
-		printf("Sunset:  %02d:%02d:%02d\n",
-		       res.sunset.hour, res.sunset.min, res.sunset.sec);
+		printf("Sunrise: %02d:%02d:%02d (az %.1f deg)\n",
+		       res.sunrise.hour, res.sunrise.min, res.sunrise.sec,
+		       res.sunrise_az_deg);
+		printf("Noon:    %02d:%02d:%02d (el %.1f deg)\n",
+		       res.noon.hour, res.noon.min, res.noon.sec,
+		       res.noon_el_deg);
+		printf("Sunset:  %02d:%02d:%02d (az %.1f deg)\n",
+		       res.sunset.hour, res.sunset.min, res.sunset.sec,
+		       res.sunset_az_deg);
 	} else if (res.status == SUNRISET_STATUS_POLAR_DAY) {
 		printf("Polar day (24h daylight)\n");
 	} else {
@@ -86,13 +97,14 @@ Always zero-initialize (`memset(&p, 0, sizeof(p))` or `= { 0 }`) before setting 
 | `lat` | `double` | `-90.0` to `+90.0` degrees (North positive) |
 | `lon` | `double` | `-180.0` to `+180.0` degrees (East positive) |
 | `height_m` | `double` | `>= 0.0` metres above sea level / horizon |
+| `screening_height_m` | `double` | `0.0` to `height_m` metres (optional tangent screening altitude) |
 | `event` | `enum sunriset_event` | `OFFICIAL`, `CIVIL`, `NAUTICAL`, `ASTRONOMICAL`, `CUSTOM` |
 | `custom_angle_deg` | `double` | `-89.9` to `+89.9` (used only with `SUNRISET_EVENT_CUSTOM`) |
 | `no_refraction` | `int` | Non-zero omits 34' atmospheric refraction (`OFFICIAL` only) |
 | `tz_offset_sec` | `int` | Base UTC offset in seconds (`-43200` to `+50400`) |
-| `dst` | `struct sunriset_dst` | Optional manual or EU DST start/end window |
+| `dst` | `struct sunriset_dst` | Optional manual, EU, or US DST start/end window |
 
-> **Note:** Combining `height_m > 0` or `no_refraction != 0` with twilight presets (`CIVIL`, `NAUTICAL`, `ASTRONOMICAL`) returns `SUNRISET_ERR_INVALID`.
+> **Note:** Combining `height_m > 0`, `screening_height_m > 0`, or `no_refraction != 0` with twilight presets (`CIVIL`, `NAUTICAL`, `ASTRONOMICAL`), or setting `screening_height_m > height_m`, returns `SUNRISET_ERR_INVALID`.
 
 ### `struct sunriset_result`
 Populated by `sunriset_calc()`:
@@ -100,31 +112,61 @@ Populated by `sunriset_calc()`:
 - `status`: `SUNRISET_STATUS_NORMAL`, `SUNRISET_STATUS_POLAR_DAY`, or `SUNRISET_STATUS_POLAR_NIGHT`
 - `zenith_deg`: Effective zenith angle in degrees (including horizon dip)
 - `sunrise`, `sunset`, `noon`: `struct sunriset_time` with `valid`, `hour`, `min`, `sec`, `day_offset` (`-1`, `0`, `+1`), `utc_sec`, and `local_sec`
+- `sunrise_az_deg`, `sunset_az_deg`: Compass azimuths (0–360° clockwise from North) at sunrise/dawn and sunset/dusk
+- `noon_el_deg`: Maximum solar elevation angle in degrees at solar noon
 - `daylight_sec`, `night_sec`: True astronomical durations in seconds (`daylight_sec + night_sec == 86400.0`)
 
 ## Additional Features
 
-### Height Dip (Ionospheric / D-Layer Sunrise)
+### Height Dip & Screening Altitude (Ionospheric / D-Layer Sunrise)
 
 ```c
-p.height_m = 80000.0;  /* 80 km */
-p.no_refraction = 1;   /* pure geometric upper-limb (90.267 deg + dip) */
+p.height_m = 80000.0;           /* 80 km D-layer */
+p.screening_height_m = 30000.0; /* 30 km ozone UV screening height */
+p.no_refraction = 1;            /* pure geometric upper-limb (90.267 deg + dip) */
 sunriset_calc(&d, &p, &res);
 ```
 
-### Manual & EU Daylight Saving Time
+### Instantaneous Solar & Lunar Sky Position
 
 ```c
+struct sunriset_sky_pos sun_pos, moon_pos;
+
+sunriset_solar_position(utc_epoch, 60.5, 17.6, &sun_pos);
+sunriset_moon_position(utc_epoch, 60.5, 17.6, &moon_pos);
+printf("Sun: Az %.1f deg, El %.1f deg (subsolar %.2f, %.2f)\n",
+       sun_pos.azimuth_deg, sun_pos.elevation_deg,
+       sun_pos.subpoint_lat, sun_pos.subpoint_lon);
+```
+
+### Great-Circle Geodesics & Greyline Overlaps
+
+```c
+struct sunriset_path path;
+struct sunriset_greyline_window wins[4];
+size_t nwins = 0;
+
+sunriset_geodesic(60.52, 17.62, 35.69, 139.79, &path);
+printf("Distance: %.1f km (SP %.1f deg, LP %.1f deg)\n",
+       path.distance_km, path.bearing_short_deg, path.bearing_long_deg);
+
+sunriset_greyline_overlap(&d, &p_qth, &p_dx, 30.0, wins, &nwins);
+```
+
+### Manual, EU & US Daylight Saving Time
+
+```c
+/* Manual DST */
 p.dst.enabled = 1;
 p.dst.start = (struct sunriset_datetime){ 2026, 3, 29, 2, 0, 0 }; /* standard time */
 p.dst.end   = (struct sunriset_datetime){ 2026, 10, 25, 3, 0, 0 }; /* DST wall time */
 p.dst.offset_sec = 3600; /* +01:00 */
-```
 
-Or populate standardized European Union DST rules (last Sunday of March and October at `01:00 UTC`, `+01:00`) automatically for any year and base timezone:
-
-```c
+/* Or standardized EU DST (last Sun of Mar/Oct at 01:00 UTC) */
 sunriset_dst_eu(2026, p.tz_offset_sec, &p.dst);
+
+/* Or standardized US/North American DST (2nd Sun of Mar, 1st Sun of Nov) */
+sunriset_dst_us(2026, p.tz_offset_sec, &p.dst);
 ```
 
 Both Northern Hemisphere (`start < end`) and Southern Hemisphere (`end < start` within a single year) are handled automatically.
@@ -139,29 +181,26 @@ sunriset_grid_to_latlon("JP80tm", &lat, &lon);
 sunriset_latlon_to_grid(60.5, 17.6, 6, grid, sizeof(grid)); /* "JP80tm" */
 ```
 
-### Solstices & Equinoxes
+### Solstices, Equinoxes & Major Moon Phases
 
 ```c
 struct sunriset_season_event seasons[4];
+struct sunriset_moon_phase_event phases[8];
+size_t nphases = 0;
 
-if (sunriset_seasons_for_year(2026, p.tz_offset_sec, &p.dst, seasons) == SUNRISET_OK) {
-	for (int i = 0; i < 4; i++) {
-		printf("%s: %04d-%02d-%02d %02d:%02d\n",
-		       sunriset_season_name(seasons[i].type),
-		       seasons[i].local.year, seasons[i].local.month,
-		       seasons[i].local.day, seasons[i].local.hour,
-		       seasons[i].local.min);
-	}
-}
+sunriset_seasons_for_year(2026, p.tz_offset_sec, &p.dst, seasons);
+sunriset_moon_phases_in_range(start_utc, end_utc, p.tz_offset_sec,
+                              &p.dst, phases, 8, &nphases);
 ```
 
-### Lunar Illumination, Quarter, Moonrise & Moonset
+### Lunar Illumination, Quarter, Glyphs, Moonrise & Moonset
 
 ```c
 struct sunriset_moon_result moon;
 
 if (sunriset_moon_calc(&d, &p, &moon) == SUNRISET_OK) {
-	printf("Moon: %.1f%% Q%d (%s)\n",
+	printf("Moon: %s %.1f%% Q%d (%s)\n",
+	       sunriset_moon_phase_icon(moon.phase),
 	       moon.illumination_pct, moon.quarter,
 	       sunriset_moon_phase_name(moon.phase));
 	if (moon.moonrise.valid)

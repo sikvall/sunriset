@@ -2,12 +2,17 @@
 # Makefile for sunriset and libsunriset
 
 VERSION     := $(shell sed -n 's/^\#define SUNRISET_VERSION[[:space:]]*"\([^"]*\)".*/\1/p' include/version.h)
+SOVERSION   := $(shell sed -n 's/^\#define SUNRISET_VERSION_MAJOR[[:space:]]*\([0-9]*\).*/\1/p' include/version.h)
 CC          ?= cc
 AR          ?= ar
 PREFIX      ?= /usr/local
 BINDIR      := $(PREFIX)/bin
 LIBDIR      := $(PREFIX)/lib
 INCLUDEDIR  := $(PREFIX)/include
+MANDIR      := $(PREFIX)/share/man/man1
+BASHCOMPDIR := $(PREFIX)/share/bash-completion/completions
+ZSHCOMPDIR  := $(PREFIX)/share/zsh/site-functions
+FISHCOMPDIR := $(PREFIX)/share/fish/vendor_completions.d
 PKGCONFIGDIR := $(LIBDIR)/pkgconfig
 
 CFLAGS      ?= -O2
@@ -27,22 +32,26 @@ LIB_SRCS    := src/timeutil.c src/grid.c src/solar.c src/moon.c
 LIB_OBJS    := $(LIB_SRCS:.c=.o)
 LIB_PICOBJS := $(LIB_SRCS:.c=.pic.o)
 
-CLI_SRCS    := src/cli.c src/format.c src/main.c
+CLI_SRCS    := src/config.c src/cli.c src/format.c src/map.c src/main.c
 CLI_OBJS    := $(CLI_SRCS:.c=.o)
 
 STATIC_LIB  := libsunriset.a
 SHARED_LIB  := libsunriset.so
+SHARED_SO   := libsunriset.so.$(SOVERSION)
+SHARED_REAL := libsunriset.so.$(VERSION)
 TARGET      := sunriset
 PC_FILE     := sunriset.pc
 TEST_BIN    := tests/test_lib
 TARBALL     := $(TARGET)-$(VERSION).tar.gz
 DEB_ARCH    := $(shell dpkg --print-architecture 2>/dev/null || uname -m)
 DEB_PKG     := $(TARGET)_$(VERSION)_$(DEB_ARCH).deb
-DIST_FILES  := LICENSE Makefile PROJECT.md README.md LIBREADME.md CHANGELOG.md \
+DIST_FILES  := LICENSE Makefile Doxyfile PROJECT.md README.md LIBREADME.md CHANGELOG.md \
                include/sunriset.h include/version.h \
-               $(LIB_SRCS) $(CLI_SRCS) src/cli.h tests/test_lib.c
+               $(LIB_SRCS) $(CLI_SRCS) src/cli.h tests/test_lib.c \
+               man/sunriset.1 \
+               completions/sunriset.bash completions/_sunriset completions/sunriset.fish
 
-.PHONY: all lib static test install uninstall tarball deb clean
+.PHONY: all lib static test docs install uninstall tarball deb clean
 
 all: lib $(TARGET) $(PC_FILE)
 
@@ -51,8 +60,14 @@ lib: $(STATIC_LIB) $(SHARED_LIB)
 $(STATIC_LIB): $(LIB_OBJS)
 	$(AR) rcs $@ $^
 
-$(SHARED_LIB): $(LIB_PICOBJS)
-	$(CC) -shared -o $@ $^ $(LDLIBS)
+$(SHARED_REAL): $(LIB_PICOBJS)
+	$(CC) -shared -Wl,-soname,$(SHARED_SO) -o $@ $^ $(LDLIBS)
+
+$(SHARED_SO): $(SHARED_REAL)
+	ln -sf $(SHARED_REAL) $@
+
+$(SHARED_LIB): $(SHARED_SO)
+	ln -sf $(SHARED_SO) $@
 
 src/timeutil.o: src/timeutil.c include/sunriset.h include/version.h
 	$(CC) $(LIB_CFLAGS) -c -o $@ $<
@@ -69,10 +84,16 @@ src/moon.o: src/moon.c include/sunriset.h include/version.h
 %.pic.o: %.c include/sunriset.h include/version.h
 	$(CC) $(LIB_CFLAGS) -fPIC -c -o $@ $<
 
+src/config.o: src/config.c src/cli.h include/sunriset.h include/version.h
+	$(CC) $(CLI_CFLAGS) -c -o $@ $<
+
 src/cli.o: src/cli.c src/cli.h include/sunriset.h include/version.h
 	$(CC) $(CLI_CFLAGS) -c -o $@ $<
 
 src/format.o: src/format.c src/cli.h include/sunriset.h include/version.h
+	$(CC) $(CLI_CFLAGS) -c -o $@ $<
+
+src/map.o: src/map.c src/cli.h include/sunriset.h include/version.h
 	$(CC) $(CLI_CFLAGS) -c -o $@ $<
 
 src/main.o: src/main.c src/cli.h include/sunriset.h include/version.h
@@ -101,33 +122,54 @@ $(TEST_BIN): tests/test_lib.c $(STATIC_LIB)
 test: $(TEST_BIN) $(TARGET)
 	./$(TEST_BIN)
 
+docs: Doxyfile
+	doxygen Doxyfile
+
 install: all
 	install -d $(DESTDIR)$(BINDIR) $(DESTDIR)$(LIBDIR) \
-		$(DESTDIR)$(INCLUDEDIR) $(DESTDIR)$(PKGCONFIGDIR)
+		$(DESTDIR)$(INCLUDEDIR) $(DESTDIR)$(PKGCONFIGDIR) \
+		$(DESTDIR)$(MANDIR) $(DESTDIR)$(BASHCOMPDIR) \
+		$(DESTDIR)$(ZSHCOMPDIR) $(DESTDIR)$(FISHCOMPDIR)
 	install -m 755 $(TARGET) $(DESTDIR)$(BINDIR)/$(TARGET)
 	install -m 644 $(STATIC_LIB) $(DESTDIR)$(LIBDIR)/$(STATIC_LIB)
-	install -m 755 $(SHARED_LIB) $(DESTDIR)$(LIBDIR)/$(SHARED_LIB)
+	install -m 755 $(SHARED_REAL) $(DESTDIR)$(LIBDIR)/$(SHARED_REAL)
+	ln -sf $(SHARED_REAL) $(DESTDIR)$(LIBDIR)/$(SHARED_SO)
+	ln -sf $(SHARED_SO) $(DESTDIR)$(LIBDIR)/$(SHARED_LIB)
 	install -m 644 include/sunriset.h $(DESTDIR)$(INCLUDEDIR)/sunriset.h
 	install -m 644 include/version.h $(DESTDIR)$(INCLUDEDIR)/version.h
 	install -m 644 $(PC_FILE) $(DESTDIR)$(PKGCONFIGDIR)/$(PC_FILE)
+	install -m 644 man/sunriset.1 $(DESTDIR)$(MANDIR)/sunriset.1
+	install -m 644 completions/sunriset.bash $(DESTDIR)$(BASHCOMPDIR)/sunriset
+	install -m 644 completions/_sunriset $(DESTDIR)$(ZSHCOMPDIR)/_sunriset
+	install -m 644 completions/sunriset.fish $(DESTDIR)$(FISHCOMPDIR)/sunriset.fish
 
 uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(TARGET) \
 		$(DESTDIR)$(LIBDIR)/$(STATIC_LIB) \
 		$(DESTDIR)$(LIBDIR)/$(SHARED_LIB) \
+		$(DESTDIR)$(LIBDIR)/$(SHARED_SO) \
+		$(DESTDIR)$(LIBDIR)/$(SHARED_REAL) \
 		$(DESTDIR)$(INCLUDEDIR)/sunriset.h \
 		$(DESTDIR)$(INCLUDEDIR)/version.h \
-		$(DESTDIR)$(PKGCONFIGDIR)/$(PC_FILE)
+		$(DESTDIR)$(PKGCONFIGDIR)/$(PC_FILE) \
+		$(DESTDIR)$(MANDIR)/sunriset.1 \
+		$(DESTDIR)$(BASHCOMPDIR)/sunriset \
+		$(DESTDIR)$(ZSHCOMPDIR)/_sunriset \
+		$(DESTDIR)$(FISHCOMPDIR)/sunriset.fish
 
 tarball: $(DIST_FILES)
 	@rm -rf .dist-stage
 	@mkdir -p .dist-stage/$(TARGET)-$(VERSION)/include \
 		.dist-stage/$(TARGET)-$(VERSION)/src \
-		.dist-stage/$(TARGET)-$(VERSION)/tests
-	@cp LICENSE Makefile PROJECT.md README.md LIBREADME.md CHANGELOG.md .dist-stage/$(TARGET)-$(VERSION)/
+		.dist-stage/$(TARGET)-$(VERSION)/tests \
+		.dist-stage/$(TARGET)-$(VERSION)/man \
+		.dist-stage/$(TARGET)-$(VERSION)/completions
+	@cp LICENSE Makefile Doxyfile PROJECT.md README.md LIBREADME.md CHANGELOG.md .dist-stage/$(TARGET)-$(VERSION)/
 	@cp include/sunriset.h include/version.h .dist-stage/$(TARGET)-$(VERSION)/include/
 	@cp $(LIB_SRCS) $(CLI_SRCS) src/cli.h .dist-stage/$(TARGET)-$(VERSION)/src/
 	@cp tests/test_lib.c .dist-stage/$(TARGET)-$(VERSION)/tests/
+	@cp man/sunriset.1 .dist-stage/$(TARGET)-$(VERSION)/man/
+	@cp completions/sunriset.bash completions/_sunriset completions/sunriset.fish .dist-stage/$(TARGET)-$(VERSION)/completions/
 	tar -czf $(TARBALL) -C .dist-stage $(TARGET)-$(VERSION)
 	@rm -rf .dist-stage
 	@echo "Created $(TARBALL)"
@@ -155,5 +197,6 @@ deb: all
 
 clean:
 	rm -rf $(LIB_OBJS) $(LIB_PICOBJS) $(CLI_OBJS) \
-		$(STATIC_LIB) $(SHARED_LIB) $(TARGET) $(PC_FILE) $(TEST_BIN) \
-		$(TARBALL) $(DEB_PKG) .dist-stage .deb-stage
+		$(STATIC_LIB) $(SHARED_LIB) $(SHARED_SO) $(SHARED_REAL) \
+		$(TARGET) $(PC_FILE) $(TEST_BIN) \
+		$(TARBALL) $(DEB_PKG) .dist-stage .deb-stage docs

@@ -270,6 +270,35 @@ const char *sunriset_moon_phase_short(enum sunriset_moon_phase phase)
 }
 
 /**
+ * @brief Return a UTF-8 Moon phase glyph for a lunar phase.
+ * @param phase Lunar phase enum value.
+ * @return Static null-terminated UTF-8 Moon icon string.
+ */
+const char *sunriset_moon_phase_icon(enum sunriset_moon_phase phase)
+{
+	switch (phase) {
+	case SUNRISET_MOON_NEW:
+		return "\xf0\x9f\x8c\x91"; /* U+1F311 */
+	case SUNRISET_MOON_WAXING_CRESCENT:
+		return "\xf0\x9f\x8c\x92"; /* U+1F312 */
+	case SUNRISET_MOON_FIRST_QUARTER:
+		return "\xf0\x9f\x8c\x93"; /* U+1F313 */
+	case SUNRISET_MOON_WAXING_GIBBOUS:
+		return "\xf0\x9f\x8c\x94"; /* U+1F314 */
+	case SUNRISET_MOON_FULL:
+		return "\xf0\x9f\x8c\x95"; /* U+1F315 */
+	case SUNRISET_MOON_WANING_GIBBOUS:
+		return "\xf0\x9f\x8c\x96"; /* U+1F316 */
+	case SUNRISET_MOON_LAST_QUARTER:
+		return "\xf0\x9f\x8c\x97"; /* U+1F317 */
+	case SUNRISET_MOON_WANING_CRESCENT:
+		return "\xf0\x9f\x8c\x98"; /* U+1F318 */
+	default:
+		return "?";
+	}
+}
+
+/**
  * @brief Populate a sunriset_time structure for a moonrise or moonset event.
  * @param out Destination time structure.
  * @param local_sec Local seconds since 00:00:00 of the requested date.
@@ -475,5 +504,177 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 		res->status = SUNRISET_STATUS_NORMAL;
 	}
 
+	return SUNRISET_OK;
+}
+
+/**
+ * @brief Normalize an angle in degrees to [-180, 180).
+ * @param deg Input angle in degrees.
+ * @return Normalized angle in [-180, 180).
+ */
+static double wrap_deg_180(double deg)
+{
+	double r = fmod(deg + 180.0, 360.0);
+
+	if (r < 0.0)
+		r += 360.0;
+	return r - 180.0;
+}
+
+/**
+ * @brief Calculate instantaneous lunar azimuth, elevation, illumination, and sublunar point.
+ * @param utc_epoch UTC Unix epoch timestamp in seconds.
+ * @param lat Observer latitude in degrees (-90..+90).
+ * @param lon Observer longitude in degrees (-180..+180).
+ * @param out Output instantaneous sky position.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_moon_position(int64_t utc_epoch, double lat, double lon,
+			   struct sunriset_sky_pos *out)
+{
+	double jd, moon_lon, ra, dec, gmst, lat_rad, lon_rad, ha;
+	double sin_el, east, north, phase_deg;
+
+	if (!out)
+		return SUNRISET_ERR_NULL;
+	if (isnan(lat) || isnan(lon) ||
+	    lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0)
+		return SUNRISET_ERR_RANGE;
+
+	jd = (double)utc_epoch / 86400.0 + 2440587.5;
+	moon_position(jd, &moon_lon, &ra, &dec, NULL);
+	gmst = gmst_rad(jd);
+
+	lat_rad = lat * DEG_TO_RAD;
+	lon_rad = lon * DEG_TO_RAD;
+	ha = gmst + lon_rad - ra;
+
+	sin_el = sin(lat_rad) * sin(dec) +
+		 cos(lat_rad) * cos(dec) * cos(ha);
+	if (sin_el > 1.0)
+		sin_el = 1.0;
+	if (sin_el < -1.0)
+		sin_el = -1.0;
+
+	east = -cos(dec) * sin(ha);
+	north = sin(dec) * cos(lat_rad) - cos(dec) * sin(lat_rad) * cos(ha);
+
+	phase_deg = norm_deg(moon_lon - sun_ecliptic_lon(jd));
+
+	memset(out, 0, sizeof(*out));
+	out->elevation_deg = asin(sin_el) * RAD_TO_DEG;
+	out->azimuth_deg = norm_deg(atan2(east, north) * RAD_TO_DEG);
+	out->declination_deg = dec * RAD_TO_DEG;
+	out->subpoint_lat = dec * RAD_TO_DEG;
+	out->subpoint_lon = wrap_deg_180((ra - gmst) * RAD_TO_DEG);
+	out->illumination_pct = 50.0 * (1.0 - cos(phase_deg * DEG_TO_RAD));
+	return SUNRISET_OK;
+}
+
+/**
+ * @brief Compute signed lunar elongation minus a target phase angle in [-180, 180).
+ * @param utc_sec UTC epoch seconds.
+ * @param target_deg Target elongation (0, 90, 180, or 270 deg).
+ * @return Signed angular error in degrees.
+ */
+static double moon_phase_diff(double utc_sec, double target_deg)
+{
+	double jd = utc_sec / 86400.0 + 2440587.5;
+	double moon_lon = 0.0, sun_lon;
+
+	moon_position(jd, &moon_lon, NULL, NULL, NULL);
+	sun_lon = sun_ecliptic_lon(jd);
+	return wrap_deg_180(norm_deg(moon_lon - sun_lon) - target_deg);
+}
+
+/**
+ * @brief Find major lunar phase instants (New, First Quarter, Full, Last Quarter) in a UTC range.
+ * @param start_utc Range start (inclusive) in UTC epoch seconds.
+ * @param end_utc Range end (inclusive) in UTC epoch seconds.
+ * @param tz_offset_sec Base UTC offset in seconds.
+ * @param dst Optional DST configuration (may be NULL).
+ * @param out Output array of lunar phase events.
+ * @param max_out Capacity of @p out array.
+ * @param count Output number of events written.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_moon_phases_in_range(int64_t start_utc, int64_t end_utc,
+				  int tz_offset_sec,
+				  const struct sunriset_dst *dst,
+				  struct sunriset_moon_phase_event *out,
+				  size_t max_out, size_t *count)
+{
+	static const double targets[4] = { 0.0, 90.0, 180.0, 270.0 };
+	static const enum sunriset_moon_phase phases[4] = {
+		SUNRISET_MOON_NEW,
+		SUNRISET_MOON_FIRST_QUARTER,
+		SUNRISET_MOON_FULL,
+		SUNRISET_MOON_LAST_QUARTER
+	};
+	const int64_t step = 21600; /* 6 hours */
+	int64_t t;
+	size_t n = 0;
+
+	if (!out || !count)
+		return SUNRISET_ERR_NULL;
+	if (end_utc < start_utc)
+		return SUNRISET_ERR_RANGE;
+	if (tz_offset_sec < -43200 || tz_offset_sec > 50400)
+		return SUNRISET_ERR_RANGE;
+	if (dst && sunriset_dst_validate(dst, tz_offset_sec) != SUNRISET_OK)
+		return SUNRISET_ERR_DST;
+
+	*count = 0;
+	for (t = start_utc; t < end_utc && n < max_out; ) {
+		int64_t next_t = t + step;
+		int k;
+
+		if (next_t > end_utc)
+			next_t = end_utc;
+
+		for (k = 0; k < 4 && n < max_out; k++) {
+			double d0 = moon_phase_diff((double)t, targets[k]);
+			double d1 = moon_phase_diff((double)next_t, targets[k]);
+
+			if (d0 < 0.0 && d1 >= 0.0 && (d1 - d0) < 90.0) {
+				double lo = (double)t;
+				double hi = (double)next_t;
+				double flo = d0;
+				int iter;
+				int64_t root_ep;
+				int dst_off;
+
+				for (iter = 0; iter < 18; iter++) {
+					double mid = 0.5 * (lo + hi);
+					double fmid = moon_phase_diff(
+						mid, targets[k]);
+
+					if (fmid < 0.0 && flo < 0.0) {
+						lo = mid;
+						flo = fmid;
+					} else {
+						hi = mid;
+					}
+				}
+
+				root_ep = (int64_t)llround(0.5 * (lo + hi));
+				dst_off = dst ? sunriset_dst_offset_at(
+					dst, tz_offset_sec, root_ep) : 0;
+
+				out[n].phase = phases[k];
+				out[n].utc_epoch = root_ep;
+				sunriset_epoch_to_datetime(root_ep,
+							   &out[n].utc);
+				sunriset_epoch_to_datetime(
+					root_ep + tz_offset_sec + dst_off,
+					&out[n].local);
+				n++;
+			}
+		}
+
+		t = next_t;
+	}
+
+	*count = n;
 	return SUNRISET_OK;
 }

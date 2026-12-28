@@ -1,0 +1,50 @@
+#compdef sunriset
+
+_sunriset() {
+  _arguments \
+    '--lat[Latitude in decimal degrees or DMS]:degrees:' \
+    '--long[Longitude in decimal degrees or DMS]:degrees:' \
+    '--lon[Longitude in decimal degrees or DMS]:degrees:' \
+    '(-g --grid)'{-g,--grid}'[Maidenhead grid locator]:grid:' \
+    '--dx[DX target grid or lat,lon]:target:' \
+    '--greyline-window[Greyline half-window in minutes]:minutes:' \
+    '(-d --date)'{-d,--date}'[Single date]:date:' \
+    '--date-start[Range start date]:date:' \
+    '--date-end[Range end date]:date:' \
+    '(-m --month)'{-m,--month}'[Month(s)]:months:' \
+    '(-y --year)'{-y,--year}'[Year]:year:' \
+    '(-u --utc)'{-u,--utc}'[Output in UTC]' \
+    '(-t --tz)'{-t,--tz}'[UTC offset or local]:tz:(local +00:00 +01:00 +02:00 -05:00 -08:00)' \
+    '--eu-dst[Apply EU DST]' \
+    '--us-dst[Apply US DST]' \
+    '--dst-start[DST start datetime]:datetime:' \
+    '--dst-end[DST end datetime]:datetime:' \
+    '--dst-offset[DST offset]:offset:' \
+    '(-H --height)'{-H,--height}'[Observer height]:height:' \
+    '--screening-height[Tangent screening altitude]:height:' \
+    '--layer[Ionospheric layer preset]:layer:(d e f2)' \
+    '(-c --civil)'{-c,--civil}'[Civil twilight]' \
+    '(-n --nautical)'{-n,--nautical}'[Nautical twilight]' \
+    '(-a --astronomical)'{-a,--astronomical}'[Astronomical twilight]' \
+    '--twilight[Twilight type]:type:(official civil nautical astronomical)' \
+    '--angle[Custom solar elevation angle]:degrees:' \
+    '--no-refraction[Omit 34 arcmin atmospheric refraction]' \
+    '(-M --moon)'{-M,--moon}'[Include Moon data]' \
+    '--moon-icons[Display Unicode Moon glyphs]' \
+    '--now[Instant sky snapshot]' \
+    '--at[Snapshot or map time (HH:MM)]:time:' \
+    '--photo[Golden Hour and Blue Hour windows]' \
+    '--map[World greyline and terminator map]' \
+    '--watch[Continuously refresh every N minutes (default 1)]::minutes:' \
+    '(-f --format)'{-f,--format}'[Output format]:format:(table csv json)' \
+    '(-j --json)'{-j,--json}'[JSON output]' \
+    '(-C --columns)'{-C,--columns}'[Comma-separated columns]:columns:' \
+    '(-s --seconds)'{-s,--seconds}'[Show HH:MM:SS precision]' \
+    '--no-header[Suppress headers]' \
+    '--color[Force ANSI colors]' \
+    '--no-color[Disable ANSI colors]' \
+    '(-h --help)'{-h,--help}'[Show help]' \
+    '(-v --version)'{-v,--version}'[Show version]'
+}
+
+_sunriset "$@"

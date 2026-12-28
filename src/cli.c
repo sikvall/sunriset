@@ -263,13 +263,108 @@ static int parse_year(const char *s, int *out)
 }
 
 /**
- * @brief Parse a decimal latitude or longitude with optional N/S/E/W suffix.
+ * @brief Parse a DMS coordinate (e.g. 60d30'00"N, 60°30'00"N, 60:30:00N).
+ * @param s Input string.
+ * @param is_lat Non-zero for latitude, 0 for longitude.
+ * @param out Output decimal degrees.
+ * @return 0 on success, -1 if not valid DMS.
+ */
+static int parse_dms_coord(const char *s, int is_lat, double *out)
+{
+	const char *p = s;
+	char *end = NULL;
+	int neg = 0, has_sign = 0;
+	double deg, min = 0.0, sec = 0.0, val;
+	double limit = is_lat ? 90.0 : 180.0;
+	int found_sep = 0;
+
+	if (*p == '-') {
+		neg = 1;
+		has_sign = 1;
+		p++;
+	} else if (*p == '+') {
+		has_sign = 1;
+		p++;
+	}
+
+	if (!isdigit((unsigned char)*p))
+		return -1;
+	errno = 0;
+	deg = strtod(p, &end);
+	if (errno != 0 || end == p || isnan(deg) || isinf(deg))
+		return -1;
+	p = end;
+
+	/* Degree delimiter: d/D, ':', or UTF-8 degree sign U+00B0 (0xC2 0xB0) */
+	if (*p == 'd' || *p == 'D' || *p == ':') {
+		found_sep = 1;
+		p++;
+	} else if ((unsigned char)p[0] == 0xC2 && (unsigned char)p[1] == 0xB0) {
+		found_sep = 1;
+		p += 2;
+	} else {
+		return -1;
+	}
+
+	if (!found_sep)
+		return -1;
+
+	/* Optional minutes */
+	if (isdigit((unsigned char)*p)) {
+		errno = 0;
+		min = strtod(p, &end);
+		if (errno != 0 || end == p || min < 0.0 || min >= 60.0)
+			return -1;
+		p = end;
+		if (*p == '\'' || *p == 'm' || *p == 'M' || *p == ':')
+			p++;
+	}
+
+	/* Optional seconds */
+	if (isdigit((unsigned char)*p)) {
+		errno = 0;
+		sec = strtod(p, &end);
+		if (errno != 0 || end == p || sec < 0.0 || sec >= 60.0)
+			return -1;
+		p = end;
+		if (*p == '"' || *p == 's' || *p == 'S')
+			p++;
+	}
+
+	/* Optional compass suffix */
+	if (*p != '\0') {
+		char suf = (char)toupper((unsigned char)*p);
+
+		if (p[1] != '\0' || has_sign)
+			return -1;
+		if (is_lat && (suf == 'N' || suf == 'S')) {
+			if (suf == 'S')
+				neg = 1;
+		} else if (!is_lat && (suf == 'E' || suf == 'W')) {
+			if (suf == 'W')
+				neg = 1;
+		} else {
+			return -1;
+		}
+	}
+
+	val = deg + min / 60.0 + sec / 3600.0;
+	if (neg)
+		val = -val;
+	if (val < -limit || val > limit)
+		return -1;
+	*out = val;
+	return 0;
+}
+
+/**
+ * @brief Parse a decimal or DMS latitude/longitude with optional N/S/E/W suffix.
  * @param s Input coordinate string.
  * @param is_lat Non-zero for latitude (N/S, +-90), 0 for longitude (E/W, +-180).
  * @param out Output coordinate in decimal degrees.
  * @return 0 on success, -1 on invalid value or conflicting sign/suffix.
  */
-static int parse_coord(const char *s, int is_lat, double *out)
+int cli_parse_coord(const char *s, int is_lat, double *out)
 {
 	char *end = NULL;
 	double val;
@@ -277,6 +372,10 @@ static int parse_coord(const char *s, int is_lat, double *out)
 
 	if (!s || *s == '\0' || isspace((unsigned char)*s))
 		return -1;
+
+	/* Try DMS format first if it contains degree markers */
+	if (parse_dms_coord(s, is_lat, out) == 0)
+		return 0;
 
 	errno = 0;
 	val = strtod(s, &end);
@@ -311,7 +410,7 @@ static int parse_coord(const char *s, int is_lat, double *out)
  * @param out_m Output height converted to metres.
  * @return 0 on success, -1 on invalid number or unit.
  */
-static int parse_height(const char *s, double *out_m)
+int cli_parse_height(const char *s, double *out_m)
 {
 	char *end = NULL;
 	double val, factor = 1.0;
@@ -354,8 +453,8 @@ static int parse_height(const char *s, double *out_m)
  * @param out_sec Output offset in seconds.
  * @return 0 on success, -1 on invalid format or out-of-range value.
  */
-static int parse_tz_offset(const char *s, int allow_neg, int min_sec,
-			   int max_sec, int *out_sec)
+int cli_parse_tz_offset(const char *s, int allow_neg, int min_sec,
+			int max_sec, int *out_sec)
 {
 	int sign = 1;
 	int hh = 0, mm = 0;
@@ -411,8 +510,8 @@ static int parse_tz_offset(const char *s, int allow_neg, int min_sec,
  * @param num_cols Output number of selected columns.
  * @return 0 on success, -1 on unknown or duplicate column name.
  */
-static int parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
-			 int *num_cols)
+int cli_parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
+		      int *num_cols)
 {
 	int seen[CLI_MAX_COLS];
 	int count = 0;
@@ -451,6 +550,16 @@ static int parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
 			col = COL_MOONSET;
 		else if (str_eq_ci(tok, "moon"))
 			col = COL_MOON;
+		else if (str_eq_ci(tok, "sunrise_az") || str_eq_ci(tok, "dawn_az"))
+			col = COL_SUNRISE_AZ;
+		else if (str_eq_ci(tok, "sunset_az") || str_eq_ci(tok, "dusk_az"))
+			col = COL_SUNSET_AZ;
+		else if (str_eq_ci(tok, "noon_el") || str_eq_ci(tok, "max_el"))
+			col = COL_NOON_EL;
+		else if (str_eq_ci(tok, "delta"))
+			col = COL_DELTA;
+		else if (str_eq_ci(tok, "bar"))
+			col = COL_BAR;
 		else if (str_eq_ci(tok, "status"))
 			col = COL_STATUS;
 		else
@@ -471,6 +580,75 @@ static int parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
 	if (count == 0)
 		return -1;
 	*num_cols = count;
+	return 0;
+}
+
+/**
+ * @brief Parse a time-of-day string (HH:MM or HH:MM:SS).
+ * @param s Input string.
+ * @param hh Output hour (0..23).
+ * @param mm Output minute (0..59).
+ * @param ss Output second (0..59).
+ * @return 0 on success, -1 on error.
+ */
+static int parse_time_of_day(const char *s, int *hh, int *mm, int *ss)
+{
+	size_t len = strlen(s);
+	int h = 0, m = 0, sec = 0;
+
+	if (len != 5 && len != 8)
+		return -1;
+	if (s[2] != ':')
+		return -1;
+	if (len == 8 && s[5] != ':')
+		return -1;
+	if (parse_int_exact(s, 2, &h) != 0 ||
+	    parse_int_exact(s + 3, 2, &m) != 0)
+		return -1;
+	if (len == 8 && parse_int_exact(s + 6, 2, &sec) != 0)
+		return -1;
+	if (h < 0 || h > 23 || m < 0 || m > 59 || sec < 0 || sec > 59)
+		return -1;
+	*hh = h;
+	*mm = m;
+	*ss = sec;
+	return 0;
+}
+
+/**
+ * @brief Parse a DX target string (Maidenhead grid or "lat,lon").
+ * @param s Input target string.
+ * @param lat Output latitude.
+ * @param lon Output longitude.
+ * @param grid Output 6-char grid buffer.
+ * @param grid_sz Size of @p grid buffer.
+ * @return 0 on success, -1 on error.
+ */
+static int parse_dx_target(const char *s, double *lat, double *lon,
+			   char *grid, size_t grid_sz)
+{
+	const char *comma = strchr(s, ',');
+
+	if (comma) {
+		char lat_s[64];
+		size_t llen = (size_t)(comma - s);
+
+		if (llen == 0 || llen >= sizeof(lat_s))
+			return -1;
+		memcpy(lat_s, s, llen);
+		lat_s[llen] = '\0';
+		if (cli_parse_coord(lat_s, 1, lat) != 0 ||
+		    cli_parse_coord(comma + 1, 0, lon) != 0)
+			return -1;
+		sunriset_latlon_to_grid(*lat, *lon, 6, grid, grid_sz);
+		return 0;
+	}
+
+	if (strlen(s) >= grid_sz)
+		return -1;
+	if (sunriset_grid_to_latlon(s, lat, lon) != SUNRISET_OK)
+		return -1;
+	strcpy(grid, s);
 	return 0;
 }
 
@@ -501,41 +679,56 @@ void cli_print_usage(void)
 	       "Usage:\n"
 	       "  sunriset --lat <deg> --long <deg> [DATE OPTIONS] [OPTIONS]\n"
 	       "  sunriset --grid <locator> [DATE OPTIONS] [OPTIONS]\n\n"
-	       "Location options:\n"
-	       "  --lat <deg>           Latitude (-90..90 or N/S suffix)\n"
-	       "  --long, --lon <deg>   Longitude (-180..180 or E/W suffix)\n"
-	       "  -g, --grid <loc>      Maidenhead grid locator (4/6/8 chars)\n\n"
+	       "Location options (or set ~/.config/sunriset/config / SUNRISET_GRID):\n"
+	       "  --lat <deg>               Latitude (-90..90, N/S suffix, or DMS 60d30'00\"N)\n"
+	       "  --long, --lon <deg>       Longitude (-180..180, E/W suffix, or DMS)\n"
+	       "  -g, --grid <loc>          Maidenhead grid locator (4/6/8 chars)\n"
+	       "  --dx <grid|lat,lon>       DX target for path bearings & greyline overlap\n"
+	       "  --greyline-window <min>   Greyline half-window in minutes (default: 30)\n\n"
 	       "Date options (default: today):\n"
-	       "  -d, --date <date>     Single day (YYYY-MM-DD, YYYYMMDD, YYMMDD, DD-MM-YY, MM/DD/YY)\n"
-	       "  --date-start <date>   Range start date\n"
-	       "  --date-end <date>     Range end date (default: today)\n"
-	       "  -m, --month [list]    Full month(s) (e.g. jan,feb,mar or 1-12; default: current)\n"
-	       "  -y, --year [year]     Full year (YYYY or YY; default: current)\n\n"
+	       "  -d, --date <date>         Single day (YYYY-MM-DD, YYYYMMDD, YYMMDD, DD-MM-YY, MM/DD/YY)\n"
+	       "  --date-start <date>       Range start date\n"
+	       "  --date-end <date>         Range end date (default: today)\n"
+	       "  -m, --month [list]        Full month(s) (e.g. jan,feb,mar or 1-12; default: current)\n"
+	       "  -y, --year [year]         Full year (YYYY or YY; default: current)\n\n"
 	       "Time zone & DST options:\n"
-	       "  -u, --utc             Output in UTC\n"
-	       "  -t, --tz <offset>     UTC offset ([+-]HH[:MM]) or \"local\"\n"
-	       "  --eu-dst              Apply EU DST (last Sun of Mar/Oct, 01:00 UTC)\n"
-	       "  --dst-start <dt>      DST start (YYYY-MM-DDTHH:MM, standard time)\n"
-	       "  --dst-end <dt>        DST end (YYYY-MM-DDTHH:MM, DST wall time)\n"
-	       "  --dst-offset <off>    DST shift (default: +01:00)\n\n"
-	       "Solar, lunar & height options:\n"
-	       "  -H, --height <val>    Height above horizon (m, k/km, ft, mi)\n"
-	       "  -c, --civil           Civil twilight (-6 deg)\n"
-	       "  -n, --nautical        Nautical twilight (-12 deg)\n"
-	       "  -a, --astronomical    Astronomical twilight (-18 deg)\n"
-	       "  --twilight <type>     official, civil, nautical, astronomical\n"
-	       "  --angle <deg>         Custom solar elevation angle (-89.9..89.9)\n"
-	       "  --no-refraction       Omit 34' atmospheric refraction\n"
-	       "  -M, --moon            Include moonrise, moonset, illumination & quarter\n\n"
+	       "  -u, --utc                 Output in UTC\n"
+	       "  -t, --tz <offset>         UTC offset ([+-]HH[:MM]) or \"local\"\n"
+	       "  --eu-dst                  Apply EU DST (last Sun of Mar/Oct, 01:00 UTC)\n"
+	       "  --us-dst                  Apply US DST (2nd Sun of Mar, 1st Sun of Nov)\n"
+	       "  --dst-start <dt>          DST start (YYYY-MM-DDTHH:MM, standard time)\n"
+	       "  --dst-end <dt>            DST end (YYYY-MM-DDTHH:MM, DST wall time)\n"
+	       "  --dst-offset <off>        DST shift (default: +01:00)\n\n"
+	       "Solar, lunar, ionospheric & height options:\n"
+	       "  -H, --height <val>        Height above horizon (m, k/km, ft, mi)\n"
+	       "  --screening-height <val>  Tangent screening altitude (e.g. 30km ozone layer)\n"
+	       "  --layer <d|e|f2>          Ionospheric preset (d=80km, e=110km, f2=300km, no refr.)\n"
+	       "  -c, --civil               Civil twilight (-6 deg)\n"
+	       "  -n, --nautical            Nautical twilight (-12 deg)\n"
+	       "  -a, --astronomical        Astronomical twilight (-18 deg)\n"
+	       "  --twilight <type>         official, civil, nautical, astronomical\n"
+	       "  --angle <deg>             Custom solar elevation angle (-89.9..89.9)\n"
+	       "  --no-refraction           Omit 34' atmospheric refraction\n"
+	       "  -M, --moon                Include moonrise, moonset, illumination, quarter & phases\n"
+	       "  --moon-icons              Display Unicode Moon glyphs in table output\n\n"
+	       "Special modes:\n"
+	       "  --now                     Instant sky snapshot (Sun/Moon az/el, countdown)\n"
+	       "  --at <HH:MM[:SS]>         Sky snapshot or map at a specific local time\n"
+	       "  --photo                   Photography Golden Hour & Blue Hour windows\n"
+	       "  --map                     ASCII/Unicode world greyline & terminator map\n"
+	       "  --watch [min]             Continuously refresh output every N minutes (default: 1)\n\n"
 	       "Output options:\n"
-	       "  -f, --format <fmt>    Output format: table (default), csv, json\n"
-	       "  -j, --json            JSON output (shorthand for --format json)\n"
-	       "  -C, --columns <list>  Columns: date,sunrise,sunset,noon,daylight,night,\n"
-	       "                        moonrise,moonset,moon,status\n"
-	       "  -s, --seconds         Show HH:MM:SS precision\n"
-	       "  --no-header           Suppress table/CSV headers\n"
-	       "  -h, --help            Show this help and exit\n"
-	       "  -v, --version         Show version and exit\n",
+	       "  -f, --format <fmt>        Output format: table (default), csv, json\n"
+	       "  -j, --json                JSON output (shorthand for --format json)\n"
+	       "  -C, --columns <list>      Columns: date,sunrise,sunset,noon,daylight,night,\n"
+	       "                            sunrise_az,sunset_az,noon_el,delta,bar,\n"
+	       "                            moonrise,moonset,moon,status\n"
+	       "  -s, --seconds             Show HH:MM:SS precision\n"
+	       "  --no-header               Suppress table/CSV headers\n"
+	       "  --color                   Force ANSI colors (e.g. for watch -c / pipes)\n"
+	       "  --no-color                Disable ANSI colors\n"
+	       "  -h, --help                Show this help and exit\n"
+	       "  -v, --version             Show version and exit\n",
 	       SUNRISET_VERSION);
 }
 
@@ -551,9 +744,15 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 	int i;
 	int date_flags = 0;
 	int has_month = 0, has_year = 0;
+	int cli_has_lat = 0, cli_has_lon = 0, cli_has_grid = 0;
+	int cli_has_tz = 0, cli_has_utc = 0;
 
 	memset(opts, 0, sizeof(*opts));
 	opts->dst.offset_sec = 3600;
+	opts->greyline_half_min = 30.0;
+	opts->watch_interval_sec = 60;
+
+	cli_load_defaults(opts);
 
 	for (i = 1; i < argc; i++) {
 		const char *arg = argv[i];
@@ -584,20 +783,22 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			return 0;
 		} else if (strcmp(arg, "--lat") == 0) {
 			val = take_arg(argc, argv, &i, eq);
-			if (!val || parse_coord(val, 1, &opts->lat) != 0) {
+			if (!val || cli_parse_coord(val, 1, &opts->lat) != 0) {
 				fprintf(stderr, "sunriset: invalid latitude '%s'\n",
 					val ? val : "");
 				return -1;
 			}
 			opts->has_lat = 1;
+			cli_has_lat = 1;
 		} else if (strcmp(arg, "--long") == 0 || strcmp(arg, "--lon") == 0) {
 			val = take_arg(argc, argv, &i, eq);
-			if (!val || parse_coord(val, 0, &opts->lon) != 0) {
+			if (!val || cli_parse_coord(val, 0, &opts->lon) != 0) {
 				fprintf(stderr, "sunriset: invalid longitude '%s'\n",
 					val ? val : "");
 				return -1;
 			}
 			opts->has_lon = 1;
+			cli_has_lon = 1;
 		} else if (strcmp(arg, "-g") == 0 || strcmp(arg, "--grid") == 0) {
 			val = take_arg(argc, argv, &i, eq);
 			if (!val || strlen(val) >= sizeof(opts->grid) ||
@@ -608,6 +809,37 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			}
 			strcpy(opts->grid, val);
 			opts->has_grid = 1;
+			cli_has_grid = 1;
+		} else if (strcmp(arg, "--dx") == 0) {
+			val = take_arg(argc, argv, &i, eq);
+			if (!val || parse_dx_target(val, &opts->dx_lat,
+						    &opts->dx_lon,
+						    opts->dx_grid,
+						    sizeof(opts->dx_grid)) != 0) {
+				fprintf(stderr, "sunriset: invalid --dx target '%s'\n",
+					val ? val : "");
+				return -1;
+			}
+			opts->has_dx = 1;
+		} else if (strcmp(arg, "--greyline-window") == 0) {
+			char *end = NULL;
+
+			val = take_arg(argc, argv, &i, eq);
+			if (!val) {
+				fprintf(stderr, "sunriset: --greyline-window requires an argument\n");
+				return -1;
+			}
+			errno = 0;
+			opts->greyline_half_min = strtod(val, &end);
+			if (errno != 0 || end == val || *end != '\0' ||
+			    isnan(opts->greyline_half_min) ||
+			    isinf(opts->greyline_half_min) ||
+			    opts->greyline_half_min <= 0.0 ||
+			    opts->greyline_half_min > 360.0) {
+				fprintf(stderr, "sunriset: invalid --greyline-window '%s'\n",
+					val);
+				return -1;
+			}
 		} else if (strcmp(arg, "-d") == 0 || strcmp(arg, "--date") == 0) {
 			val = take_arg(argc, argv, &i, eq);
 			if (!val || parse_date(val, &opts->date_start) != 0) {
@@ -678,15 +910,15 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				}
 			}
 		} else if (strcmp(arg, "-u") == 0 || strcmp(arg, "--utc") == 0) {
-			if (opts->tz_mode != TZ_MODE_LON &&
-			    opts->tz_mode != TZ_MODE_UTC) {
+			if (cli_has_tz) {
 				fprintf(stderr, "sunriset: --utc cannot be combined with --tz\n");
 				return -1;
 			}
 			opts->tz_mode = TZ_MODE_UTC;
 			opts->tz_offset_sec = 0;
+			cli_has_utc = 1;
 		} else if (strcmp(arg, "-t") == 0 || strcmp(arg, "--tz") == 0) {
-			if (opts->tz_mode == TZ_MODE_UTC) {
+			if (cli_has_utc) {
 				fprintf(stderr, "sunriset: --tz cannot be combined with --utc\n");
 				return -1;
 			}
@@ -697,15 +929,20 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			}
 			if (str_eq_ci(val, "local")) {
 				opts->tz_mode = TZ_MODE_LOCAL;
-			} else if (parse_tz_offset(val, 1, -43200, 50400,
-						   &opts->tz_offset_sec) == 0) {
+			} else if (cli_parse_tz_offset(val, 1, -43200, 50400,
+						       &opts->tz_offset_sec) == 0) {
 				opts->tz_mode = TZ_MODE_OFFSET;
 			} else {
 				fprintf(stderr, "sunriset: invalid timezone '%s'\n", val);
 				return -1;
 			}
+			cli_has_tz = 1;
 		} else if (strcmp(arg, "--eu-dst") == 0) {
 			opts->eu_dst = 1;
+			opts->us_dst = 0;
+		} else if (strcmp(arg, "--us-dst") == 0) {
+			opts->us_dst = 1;
+			opts->eu_dst = 0;
 		} else if (strcmp(arg, "--dst-start") == 0) {
 			val = take_arg(argc, argv, &i, eq);
 			if (!val || parse_datetime(val, &opts->dst.start) != 0) {
@@ -724,8 +961,8 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			opts->has_dst_end = 1;
 		} else if (strcmp(arg, "--dst-offset") == 0) {
 			val = take_arg(argc, argv, &i, eq);
-			if (!val || parse_tz_offset(val, 0, 60, 7200,
-						    &opts->dst.offset_sec) != 0) {
+			if (!val || cli_parse_tz_offset(val, 0, 60, 7200,
+							&opts->dst.offset_sec) != 0) {
 				fprintf(stderr, "sunriset: invalid --dst-offset '%s'\n",
 					val ? val : "");
 				return -1;
@@ -733,12 +970,39 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			opts->has_dst_offset = 1;
 		} else if (strcmp(arg, "-H") == 0 || strcmp(arg, "--height") == 0) {
 			val = take_arg(argc, argv, &i, eq);
-			if (!val || parse_height(val, &opts->height_m) != 0) {
+			if (!val || cli_parse_height(val, &opts->height_m) != 0) {
 				fprintf(stderr, "sunriset: invalid height '%s'\n",
 					val ? val : "");
 				return -1;
 			}
 			opts->has_height = 1;
+		} else if (strcmp(arg, "--screening-height") == 0) {
+			val = take_arg(argc, argv, &i, eq);
+			if (!val || cli_parse_height(val, &opts->screening_height_m) != 0) {
+				fprintf(stderr, "sunriset: invalid --screening-height '%s'\n",
+					val ? val : "");
+				return -1;
+			}
+			opts->has_screening_height = 1;
+		} else if (strcmp(arg, "--layer") == 0) {
+			val = take_arg(argc, argv, &i, eq);
+			if (!val) {
+				fprintf(stderr, "sunriset: --layer requires an argument (d, e, or f2)\n");
+				return -1;
+			}
+			if (str_eq_ci(val, "d")) {
+				opts->height_m = 80000.0;
+			} else if (str_eq_ci(val, "e")) {
+				opts->height_m = 110000.0;
+			} else if (str_eq_ci(val, "f2") || str_eq_ci(val, "f")) {
+				opts->height_m = 300000.0;
+			} else {
+				fprintf(stderr, "sunriset: unknown ionospheric layer '%s' (use d, e, or f2)\n",
+					val);
+				return -1;
+			}
+			opts->has_height = 1;
+			opts->no_refraction = 1;
 		} else if (strcmp(arg, "-c") == 0 || strcmp(arg, "--civil") == 0) {
 			if (opts->has_event) {
 				fprintf(stderr, "sunriset: conflicting twilight/angle options\n");
@@ -811,6 +1075,63 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			opts->no_refraction = 1;
 		} else if (strcmp(arg, "-M") == 0 || strcmp(arg, "--moon") == 0) {
 			opts->include_moon = 1;
+		} else if (strcmp(arg, "--moon-icons") == 0) {
+			opts->moon_icons = 1;
+			opts->include_moon = 1;
+		} else if (strcmp(arg, "--now") == 0) {
+			opts->mode_now = 1;
+		} else if (strcmp(arg, "--at") == 0) {
+			val = take_arg(argc, argv, &i, eq);
+			if (!val || parse_time_of_day(val, &opts->at_hour,
+						      &opts->at_min,
+						      &opts->at_sec) != 0) {
+				fprintf(stderr, "sunriset: invalid --at time '%s' (use HH:MM[:SS])\n",
+					val ? val : "");
+				return -1;
+			}
+			opts->has_at_time = 1;
+		} else if (strcmp(arg, "--photo") == 0) {
+			opts->mode_photo = 1;
+		} else if (strcmp(arg, "--map") == 0) {
+			opts->mode_map = 1;
+		} else if (strcmp(arg, "--watch") == 0) {
+			const char *wval = NULL;
+
+			opts->watch_mode = 1;
+			if (eq) {
+				wval = eq + 1;
+			} else if (i + 1 < argc &&
+				   (isdigit((unsigned char)argv[i + 1][0]) ||
+				    (argv[i + 1][0] == '.' &&
+				     isdigit((unsigned char)argv[i + 1][1])))) {
+				wval = argv[++i];
+			}
+			if (wval) {
+				char *end = NULL;
+				double mins;
+
+				errno = 0;
+				mins = strtod(wval, &end);
+				if (errno != 0 || end == wval || *end != '\0' ||
+				    isnan(mins) || isinf(mins) ||
+				    mins <= 0.0 || mins > 1440.0) {
+					fprintf(stderr, "sunriset: invalid --watch interval '%s' (minutes > 0..1440)\n",
+						wval);
+					return -1;
+				}
+				opts->watch_interval_sec =
+					(int)llround(mins * 60.0);
+				if (opts->watch_interval_sec < 1)
+					opts->watch_interval_sec = 1;
+			} else {
+				opts->watch_interval_sec = 60;
+			}
+		} else if (strcmp(arg, "--color") == 0) {
+			opts->force_color = 1;
+			opts->no_color = 0;
+		} else if (strcmp(arg, "--no-color") == 0) {
+			opts->no_color = 1;
+			opts->force_color = 0;
 		} else if (strcmp(arg, "-f") == 0 || strcmp(arg, "--format") == 0) {
 			if (opts->has_format) {
 				fprintf(stderr, "sunriset: duplicate format option\n");
@@ -841,8 +1162,8 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			opts->has_format = 1;
 		} else if (strcmp(arg, "-C") == 0 || strcmp(arg, "--columns") == 0) {
 			val = take_arg(argc, argv, &i, eq);
-			if (!val || parse_columns(val, opts->cols,
-						  &opts->num_cols) != 0) {
+			if (!val || cli_parse_columns(val, opts->cols,
+						      &opts->num_cols) != 0) {
 				fprintf(stderr, "sunriset: invalid --columns '%s'\n",
 					val ? val : "");
 				return -1;
@@ -858,13 +1179,23 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		}
 	}
 
-	/* Validate location */
-	if (opts->has_grid) {
-		if (opts->has_lat || opts->has_lon) {
-			fprintf(stderr, "sunriset: --grid cannot be combined with --lat/--long\n");
-			return -1;
-		}
-	} else {
+	/* If --at was given without --map, activate snapshot mode */
+	if (opts->has_at_time && !opts->mode_map)
+		opts->mode_now = 1;
+
+	/* Validate location (CLI overrides config/env defaults) */
+	if (cli_has_grid && (cli_has_lat || cli_has_lon)) {
+		fprintf(stderr, "sunriset: --grid cannot be combined with --lat/--long\n");
+		return -1;
+	}
+	if (cli_has_lat || cli_has_lon)
+		opts->has_grid = 0;
+	if (cli_has_grid) {
+		opts->has_lat = 0;
+		opts->has_lon = 0;
+	}
+
+	if (!opts->has_grid) {
 		if (!opts->has_lat || !opts->has_lon) {
 			fprintf(stderr, "sunriset: specify --lat and --long, or --grid\n");
 			return -1;
@@ -898,14 +1229,15 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		opts->date_mode = DATE_MODE_YEAR;
 
 	/* Validate DST */
-	if (opts->eu_dst && (opts->has_dst_start || opts->has_dst_end ||
-			     opts->has_dst_offset)) {
-		fprintf(stderr, "sunriset: --eu-dst cannot be combined with --dst-start/--dst-end/--dst-offset\n");
+	if ((opts->eu_dst || opts->us_dst) &&
+	    (opts->has_dst_start || opts->has_dst_end ||
+	     opts->has_dst_offset)) {
+		fprintf(stderr, "sunriset: --eu-dst/--us-dst cannot be combined with --dst-start/--dst-end/--dst-offset\n");
 		return -1;
 	}
-	if (opts->eu_dst && (opts->tz_mode == TZ_MODE_UTC ||
-			     opts->tz_mode == TZ_MODE_LOCAL)) {
-		fprintf(stderr, "sunriset: --eu-dst cannot be combined with --utc or --tz local\n");
+	if ((opts->eu_dst || opts->us_dst) &&
+	    (opts->tz_mode == TZ_MODE_UTC || opts->tz_mode == TZ_MODE_LOCAL)) {
+		fprintf(stderr, "sunriset: --eu-dst/--us-dst cannot be combined with --utc or --tz local\n");
 		return -1;
 	}
 	if (opts->has_dst_start != opts->has_dst_end) {
@@ -924,12 +1256,21 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		opts->dst.enabled = 1;
 	}
 
+	/* Validate screening height */
+	if (opts->has_screening_height && opts->screening_height_m > 0.0 &&
+	    opts->screening_height_m > opts->height_m) {
+		fprintf(stderr, "sunriset: --screening-height must be <= --height\n");
+		return -1;
+	}
+
 	/* Validate twilight + height / no-refraction */
 	if (opts->event == SUNRISET_EVENT_CIVIL ||
 	    opts->event == SUNRISET_EVENT_NAUTICAL ||
 	    opts->event == SUNRISET_EVENT_ASTRONOMICAL) {
-		if (opts->has_height && opts->height_m > 0.0) {
-			fprintf(stderr, "sunriset: --height cannot be combined with twilight presets\n");
+		if ((opts->has_height && opts->height_m > 0.0) ||
+		    (opts->has_screening_height &&
+		     opts->screening_height_m > 0.0)) {
+			fprintf(stderr, "sunriset: --height/--screening-height cannot be combined with twilight presets\n");
 			return -1;
 		}
 		if (opts->no_refraction) {

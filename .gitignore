@@ -3,6 +3,7 @@
 *.pic.o
 libsunriset.a
 libsunriset.so
+libsunriset.so.*
 
 # Binaries & tests
 /sunriset
