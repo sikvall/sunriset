@@ -105,7 +105,7 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 - **Solstices & equinoxes:** Computed via Meeus Ch. 27 (Tables 27.B & 27.C). Any seasonal event whose local date falls on a calculated day is displayed in the table summary footer or JSON `"seasons"` array.
 - **Lunar calculations (`-M, --moon`):** Meeus lunar ephemeris for illumination %, lunar quarter (`Q1`–`Q4`), and independent moonrise/moonset (accounting for lunar parallax, refraction, and `--height` dip).
 
-### 3.2 Time Zones & Manual DST
+### 3.2 Time Zones & DST
 
 - **Default local time zone:** `tz_hours = floor((long + 7.5) / 15.0)` (`[-12, +12]`).
 - **Evaluation timezone:** "Today" and requested dates are evaluated in the active output time zone.
@@ -155,7 +155,7 @@ include/version.h     Sole authority for version & build metadata
 src/solar.c           NOAA/Meeus solar, solstice & equinox math
 src/moon.c            Meeus lunar illumination, quarter, moonrise & moonset
 src/grid.c            Maidenhead grid locator decoding & encoding
-src/timeutil.c        Dates, Julian days, timezones, manual DST
+src/timeutil.c        Dates, Julian days, timezones, manual & EU DST
 src/cli.h             Internal CLI declarations
 src/cli.c             Custom CLI argument parser & validation
 src/format.c          Table, CSV, and JSON formatters

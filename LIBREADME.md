@@ -8,7 +8,7 @@
 - **Solstices and equinoxes** (Meeus Ch. 27)
 - **Lunar illumination percentage, quarter (`Q1`–`Q4`), phase, moonrise, and moonset**
 - **Maidenhead grid locator** decoding and encoding (`4`, `6`, or `8` characters)
-- **Gregorian calendar, Julian day, ±7.5° longitude timezone, and manual DST utilities**
+- **Gregorian calendar, Julian day, ±7.5° longitude timezone, and manual/EU DST utilities**
 
 ## Installation & Linking
 
@@ -90,7 +90,7 @@ Always zero-initialize (`memset(&p, 0, sizeof(p))` or `= { 0 }`) before setting 
 | `custom_angle_deg` | `double` | `-89.9` to `+89.9` (used only with `SUNRISET_EVENT_CUSTOM`) |
 | `no_refraction` | `int` | Non-zero omits 34' atmospheric refraction (`OFFICIAL` only) |
 | `tz_offset_sec` | `int` | Base UTC offset in seconds (`-43200` to `+50400`) |
-| `dst` | `struct sunriset_dst` | Optional manual DST start/end window |
+| `dst` | `struct sunriset_dst` | Optional manual or EU DST start/end window |
 
 > **Note:** Combining `height_m > 0` or `no_refraction != 0` with twilight presets (`CIVIL`, `NAUTICAL`, `ASTRONOMICAL`) returns `SUNRISET_ERR_INVALID`.
 

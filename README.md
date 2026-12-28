@@ -56,6 +56,7 @@ sunriset --lat 60.5 --long 17.6 --month mar,jun,dec --year 2026 --eu-dst -j
 
 - [PROJECT.md](PROJECT.md) — Full CLI and technical specification
 - [LIBREADME.md](LIBREADME.md) — `libsunriset` C11 library guide
+- [CHANGELOG.md](CHANGELOG.md) — Release history and changelog
 
 ## License
 
