@@ -1,0 +1,27 @@
+# Build objects & libraries
+*.o
+*.pic.o
+libsunriset.a
+libsunriset.so
+
+# Binaries & tests
+/sunriset
+/tests/test_lib
+
+# Generated pkg-config & packages
+sunriset.pc
+*.tar.gz
+*.deb
+.dist-stage/
+.deb-stage/
+
+# Doxygen output
+/doc/
+/docs/html/
+/docs/latex/
+
+# Editor & OS files
+*~
+*.swp
+*.swo
+.DS_Store

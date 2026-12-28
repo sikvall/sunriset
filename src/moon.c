@@ -1,0 +1,477 @@
+/* SPDX-License-Identifier: MIT */
+/**
+ * @file moon.c
+ * @brief Meeus lunar phase, illumination, quarter, moonrise, and moonset calculations.
+ *
+ * Copyright (c) 2026 Täpp-Anders Sikvall <anders@sikvall.se>
+ */
+
+#include <math.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <string.h>
+
+#include "sunriset.h"
+
+#define DEG_TO_RAD	0.017453292519943295769236907684886
+#define RAD_TO_DEG	57.295779513082320876798154814105
+
+/**
+ * @brief Normalize an angle in degrees to [0, 360).
+ * @param deg Input angle in degrees.
+ * @return Normalized angle in [0, 360).
+ */
+static double norm_deg(double deg)
+{
+	double r = fmod(deg, 360.0);
+
+	if (r < 0.0)
+		r += 360.0;
+	return r;
+}
+
+/**
+ * @brief Compute apparent solar ecliptic longitude in degrees.
+ * @param jd Julian Day number.
+ * @return Solar apparent ecliptic longitude in [0, 360) degrees.
+ */
+static double sun_ecliptic_lon(double jd)
+{
+	double t = (jd - 2451545.0) / 36525.0;
+	double l0 = norm_deg(280.46646 + t * (36000.76983 + 0.0003032 * t));
+	double m = (357.52911 + t * (35999.05029 - 0.0001537 * t)) * DEG_TO_RAD;
+	double c = sin(m) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+		   sin(2.0 * m) * (0.019993 - 0.000101 * t) +
+		   sin(3.0 * m) * 0.000289;
+	double omega = (125.04 - 1934.136 * t) * DEG_TO_RAD;
+
+	return norm_deg(l0 + c - 0.00569 - 0.00478 * sin(omega));
+}
+
+/**
+ * @brief Compute lunar ecliptic longitude, equatorial RA/Dec, and parallax.
+ * @param jd Julian Day number.
+ * @param lon_deg Optional output ecliptic longitude in degrees.
+ * @param ra_rad Optional output right ascension in radians.
+ * @param dec_rad Optional output declination in radians.
+ * @param parallax_deg Optional output horizontal parallax in degrees.
+ */
+static void moon_position(double jd, double *lon_deg, double *ra_rad,
+			  double *dec_rad, double *parallax_deg)
+{
+	double t = (jd - 2451545.0) / 36525.0;
+	double lp, d, m, mp, f;
+	double lon, lat, eps;
+	double lon_r, lat_r, eps_r;
+	double sin_dec, y, x;
+
+	/* Mean elements (degrees) */
+	lp = norm_deg(218.3164477 + 481267.88123421 * t - 0.0015786 * t * t);
+	d  = norm_deg(297.8501921 + 445267.1114034 * t - 0.0018819 * t * t);
+	m  = norm_deg(357.5291092 + 35999.0502909 * t - 0.0001536 * t * t);
+	mp = norm_deg(134.9633964 + 477198.8675055 * t + 0.0087414 * t * t);
+	f  = norm_deg(93.2720950 + 483202.0175233 * t - 0.0036539 * t * t);
+
+	d  *= DEG_TO_RAD;
+	m  *= DEG_TO_RAD;
+	mp *= DEG_TO_RAD;
+	f  *= DEG_TO_RAD;
+
+	/* Principal periodic terms in longitude (degrees) */
+	lon = lp +
+	      6.288774 * sin(mp) +
+	      1.274027 * sin(2.0 * d - mp) +
+	      0.658314 * sin(2.0 * d) +
+	      0.213618 * sin(2.0 * mp) -
+	      0.185116 * sin(m) -
+	      0.114332 * sin(2.0 * f) +
+	      0.058793 * sin(2.0 * d - 2.0 * mp) +
+	      0.057066 * sin(2.0 * d - m - mp) +
+	      0.053322 * sin(2.0 * d + mp) +
+	      0.045758 * sin(2.0 * d - m) -
+	      0.040923 * sin(m - mp) -
+	      0.034720 * sin(d) -
+	      0.030383 * sin(m + mp);
+	lon = norm_deg(lon);
+
+	/* Principal periodic terms in latitude (degrees) */
+	lat = 5.128122 * sin(f) +
+	      0.280602 * sin(mp + f) +
+	      0.277693 * sin(mp - f) +
+	      0.173237 * sin(2.0 * d - f) +
+	      0.055413 * sin(2.0 * d - mp + f) +
+	      0.046271 * sin(2.0 * d - mp - f) +
+	      0.032573 * sin(2.0 * d + f) +
+	      0.017198 * sin(2.0 * mp + f);
+
+	/* Horizontal parallax (degrees) */
+	if (parallax_deg) {
+		*parallax_deg = 0.950724 +
+				0.051818 * cos(mp) +
+				0.009531 * cos(2.0 * d - mp) +
+				0.007843 * cos(2.0 * d) +
+				0.002824 * cos(2.0 * mp);
+	}
+
+	/* Mean obliquity of ecliptic (degrees) */
+	eps = 23.4392911 - 0.0130042 * t;
+
+	lon_r = lon * DEG_TO_RAD;
+	lat_r = lat * DEG_TO_RAD;
+	eps_r = eps * DEG_TO_RAD;
+
+	sin_dec = sin(lat_r) * cos(eps_r) +
+		  cos(lat_r) * sin(eps_r) * sin(lon_r);
+	y = sin(lon_r) * cos(eps_r) - tan(lat_r) * sin(eps_r);
+	x = cos(lon_r);
+
+	if (lon_deg)
+		*lon_deg = lon;
+	if (ra_rad)
+		*ra_rad = atan2(y, x);
+	if (dec_rad)
+		*dec_rad = asin(sin_dec);
+}
+
+/**
+ * @brief Compute Greenwich Mean Sidereal Time in radians.
+ * @param jd UTC Julian Day number.
+ * @return GMST in radians.
+ */
+static double gmst_rad(double jd)
+{
+	double t = (jd - 2451545.0) / 36525.0;
+	double gmst = 280.46061837 + 360.98564736629 * (jd - 2451545.0) +
+		      0.000387933 * t * t - (t * t * t) / 38710000.0;
+
+	return norm_deg(gmst) * DEG_TO_RAD;
+}
+
+/**
+ * @brief Compute Moon altitude minus horizon crossing threshold in degrees.
+ * @param jd_utc UTC Julian Day number.
+ * @param lat_rad Observer latitude in radians.
+ * @param lon_rad Observer longitude in radians.
+ * @param dip_deg Geometric horizon dip in degrees.
+ * @param no_refraction Non-zero to omit atmospheric refraction.
+ * @return Apparent altitude minus threshold in degrees.
+ */
+static double moon_alt_minus_thresh(double jd_utc, double lat_rad,
+				    double lon_rad, double dip_deg,
+				    int no_refraction)
+{
+	double ra, dec, parallax_deg;
+	double lst, ha, sin_alt, alt_deg, thresh_deg;
+
+	moon_position(jd_utc, NULL, &ra, &dec, &parallax_deg);
+	lst = gmst_rad(jd_utc) + lon_rad;
+	ha = lst - ra;
+
+	sin_alt = sin(lat_rad) * sin(dec) +
+		  cos(lat_rad) * cos(dec) * cos(ha);
+	if (sin_alt > 1.0)
+		sin_alt = 1.0;
+	if (sin_alt < -1.0)
+		sin_alt = -1.0;
+	alt_deg = asin(sin_alt) * RAD_TO_DEG;
+
+	/*
+	 * Upper-limb threshold:
+	 *   +0.7275 * parallax (parallax - lunar semi-diameter)
+	 *   -0.5667 deg (atmospheric refraction, unless no_refraction)
+	 *   -dip_deg    (observer elevation dip)
+	 */
+	thresh_deg = 0.7275 * parallax_deg -
+		     (no_refraction ? 0.0 : 0.5667) - dip_deg;
+
+	return alt_deg - thresh_deg;
+}
+
+/**
+ * @brief Classify an elongation phase angle into an eight-stage lunar phase.
+ * @param phase_deg Phase angle in [0, 360) degrees (0=new, 180=full).
+ * @return Corresponding @ref sunriset_moon_phase value.
+ */
+static enum sunriset_moon_phase classify_phase(double phase_deg)
+{
+	if (phase_deg < 11.25 || phase_deg >= 348.75)
+		return SUNRISET_MOON_NEW;
+	if (phase_deg < 78.75)
+		return SUNRISET_MOON_WAXING_CRESCENT;
+	if (phase_deg < 101.25)
+		return SUNRISET_MOON_FIRST_QUARTER;
+	if (phase_deg < 168.75)
+		return SUNRISET_MOON_WAXING_GIBBOUS;
+	if (phase_deg < 191.25)
+		return SUNRISET_MOON_FULL;
+	if (phase_deg < 258.75)
+		return SUNRISET_MOON_WANING_GIBBOUS;
+	if (phase_deg < 281.25)
+		return SUNRISET_MOON_LAST_QUARTER;
+	return SUNRISET_MOON_WANING_CRESCENT;
+}
+
+/**
+ * @brief Return the full name of a lunar phase.
+ * @param phase Lunar phase enum value.
+ * @return Static null-terminated phase name.
+ */
+const char *sunriset_moon_phase_name(enum sunriset_moon_phase phase)
+{
+	switch (phase) {
+	case SUNRISET_MOON_NEW:
+		return "New Moon";
+	case SUNRISET_MOON_WAXING_CRESCENT:
+		return "Waxing Crescent";
+	case SUNRISET_MOON_FIRST_QUARTER:
+		return "First Quarter";
+	case SUNRISET_MOON_WAXING_GIBBOUS:
+		return "Waxing Gibbous";
+	case SUNRISET_MOON_FULL:
+		return "Full Moon";
+	case SUNRISET_MOON_WANING_GIBBOUS:
+		return "Waning Gibbous";
+	case SUNRISET_MOON_LAST_QUARTER:
+		return "Last Quarter";
+	case SUNRISET_MOON_WANING_CRESCENT:
+		return "Waning Crescent";
+	default:
+		return "Unknown";
+	}
+}
+
+/**
+ * @brief Return a compact label for a lunar phase.
+ * @param phase Lunar phase enum value.
+ * @return Static null-terminated short phase string.
+ */
+const char *sunriset_moon_phase_short(enum sunriset_moon_phase phase)
+{
+	switch (phase) {
+	case SUNRISET_MOON_NEW:
+		return "New";
+	case SUNRISET_MOON_WAXING_CRESCENT:
+		return "Wax Cr";
+	case SUNRISET_MOON_FIRST_QUARTER:
+		return "1st Qtr";
+	case SUNRISET_MOON_WAXING_GIBBOUS:
+		return "Wax Gb";
+	case SUNRISET_MOON_FULL:
+		return "Full";
+	case SUNRISET_MOON_WANING_GIBBOUS:
+		return "Wan Gb";
+	case SUNRISET_MOON_LAST_QUARTER:
+		return "3rd Qtr";
+	case SUNRISET_MOON_WANING_CRESCENT:
+		return "Wan Cr";
+	default:
+		return "?";
+	}
+}
+
+/**
+ * @brief Populate a sunriset_time structure for a moonrise or moonset event.
+ * @param out Destination time structure.
+ * @param local_sec Local seconds since 00:00:00 of the requested date.
+ * @param utc_sec UTC seconds since 00:00:00 of the requested date.
+ */
+static void fill_moon_time(struct sunriset_time *out, double local_sec,
+			   double utc_sec)
+{
+	int total_sec = (int)llround(local_sec);
+	int day_offset, day_sec;
+
+	if (total_sec >= 0) {
+		day_offset = total_sec / 86400;
+		day_sec = total_sec % 86400;
+	} else {
+		day_offset = (total_sec - 86399) / 86400;
+		day_sec = total_sec - day_offset * 86400;
+	}
+
+	out->valid = 1;
+	out->utc_sec = utc_sec;
+	out->local_sec = local_sec;
+	out->day_offset = day_offset;
+	out->hour = day_sec / 3600;
+	out->min = (day_sec % 3600) / 60;
+	out->sec = day_sec % 60;
+}
+
+/**
+ * @brief Calculate lunar illumination, quarter, phase, moonrise, and moonset.
+ * @param d Target calendar date.
+ * @param p Calculation parameters.
+ * @param res Output lunar calculation result.
+ * @return SUNRISET_OK on success, or negative @ref sunriset_err.
+ */
+int sunriset_moon_calc(const struct sunriset_date *d,
+		       const struct sunriset_params *p,
+		       struct sunriset_moon_result *res)
+{
+	struct sunriset_datetime dt0;
+	int64_t date_epoch_utc, mid_utc_epoch;
+	double jd0, lat_rad, lon_rad, dip_deg = 0.0;
+	double moon_lon = 0.0, sun_lon, phase_deg;
+	double prev_f, prev_local_sec;
+	int h, dst_mid;
+	int err;
+
+	if (!d || !p || !res)
+		return SUNRISET_ERR_NULL;
+	if (!sunriset_date_valid(d))
+		return SUNRISET_ERR_DATE;
+	if (p->lat < -90.0 || p->lat > 90.0 || isnan(p->lat) ||
+	    p->lon < -180.0 || p->lon > 180.0 || isnan(p->lon))
+		return SUNRISET_ERR_RANGE;
+	if (p->height_m < 0.0 || isnan(p->height_m) || isinf(p->height_m))
+		return SUNRISET_ERR_RANGE;
+	if (p->tz_offset_sec < -43200 || p->tz_offset_sec > 50400)
+		return SUNRISET_ERR_RANGE;
+
+	err = sunriset_dst_validate(&p->dst, p->tz_offset_sec);
+	if (err != SUNRISET_OK)
+		return err;
+
+	memset(res, 0, sizeof(*res));
+	res->date = *d;
+
+	dt0.year = d->year;
+	dt0.month = d->month;
+	dt0.day = d->day;
+	dt0.hour = 0;
+	dt0.min = 0;
+	dt0.sec = 0;
+	err = sunriset_datetime_to_epoch(&dt0, &date_epoch_utc);
+	if (err != SUNRISET_OK)
+		return err;
+
+	jd0 = sunriset_julian_day(d);
+	lat_rad = p->lat * DEG_TO_RAD;
+	lon_rad = p->lon * DEG_TO_RAD;
+
+	if (p->height_m > 0.0) {
+		double ratio = SUNRISET_EARTH_RADIUS_M /
+			       (SUNRISET_EARTH_RADIUS_M + p->height_m);
+		dip_deg = acos(ratio) * RAD_TO_DEG;
+	}
+
+	/* Compute phase & illumination at local noon of requested date */
+	mid_utc_epoch = date_epoch_utc + 43200 - p->tz_offset_sec;
+	dst_mid = sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
+					 mid_utc_epoch);
+	mid_utc_epoch -= dst_mid;
+
+	{
+		double jd_noon = (double)mid_utc_epoch / 86400.0 + 2440587.5;
+
+		moon_position(jd_noon, &moon_lon, NULL, NULL, NULL);
+		sun_lon = sun_ecliptic_lon(jd_noon);
+		phase_deg = norm_deg(moon_lon - sun_lon);
+		res->phase_deg = phase_deg;
+		res->quarter = (int)(phase_deg / 90.0) + 1;
+		if (res->quarter > 4)
+			res->quarter = 4;
+		res->illumination_pct = 50.0 * (1.0 - cos(phase_deg * DEG_TO_RAD));
+		res->phase = classify_phase(phase_deg);
+	}
+
+	/*
+	 * Scan the 24-hour local calendar day in 1-hour steps to locate
+	 * moonrise and moonset crossings, then bisect to < 1 second.
+	 */
+	prev_local_sec = 0.0;
+	{
+		int64_t t_utc = date_epoch_utc - p->tz_offset_sec;
+		int dst0 = sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
+						  t_utc);
+		double jd = (double)(t_utc - dst0) / 86400.0 + 2440587.5;
+
+		prev_f = moon_alt_minus_thresh(jd, lat_rad, lon_rad, dip_deg,
+					       p->no_refraction);
+	}
+
+	for (h = 1; h <= 24; h++) {
+		double cur_local_sec = (double)h * 3600.0;
+		int64_t t_utc = date_epoch_utc + (int64_t)cur_local_sec -
+				p->tz_offset_sec;
+		int dst_h = sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
+						   t_utc);
+		double jd = (double)(t_utc - dst_h) / 86400.0 + 2440587.5;
+		double cur_f = moon_alt_minus_thresh(jd, lat_rad, lon_rad,
+						     dip_deg,
+						     p->no_refraction);
+
+		if ((prev_f < 0.0 && cur_f >= 0.0) ||
+		    (prev_f >= 0.0 && cur_f < 0.0)) {
+			int rising = (prev_f < 0.0);
+			double lo = prev_local_sec;
+			double hi = cur_local_sec;
+			double flo = prev_f;
+			int iter;
+
+			for (iter = 0; iter < 14; iter++) {
+				double mid = 0.5 * (lo + hi);
+				int64_t mu = date_epoch_utc +
+					     (int64_t)llround(mid) -
+					     p->tz_offset_sec;
+				int dm = sunriset_dst_offset_at(&p->dst,
+								p->tz_offset_sec,
+								mu);
+				double jdm = (double)(mu - dm) / 86400.0 +
+					     2440587.5;
+				double fmid = moon_alt_minus_thresh(jdm,
+								    lat_rad,
+								    lon_rad,
+								    dip_deg,
+								    p->no_refraction);
+
+				if ((flo < 0.0 && fmid < 0.0) ||
+				    (flo >= 0.0 && fmid >= 0.0)) {
+					lo = mid;
+					flo = fmid;
+				} else {
+					hi = mid;
+				}
+			}
+
+			{
+				double root_local = 0.5 * (lo + hi);
+				int64_t ru = date_epoch_utc +
+					     (int64_t)llround(root_local) -
+					     p->tz_offset_sec;
+				int dr = sunriset_dst_offset_at(&p->dst,
+								p->tz_offset_sec,
+								ru);
+				double root_utc = root_local -
+						  (double)p->tz_offset_sec -
+						  (double)dr;
+
+				if (rising && !res->moonrise.valid)
+					fill_moon_time(&res->moonrise,
+						       root_local, root_utc);
+				else if (!rising && !res->moonset.valid)
+					fill_moon_time(&res->moonset,
+						       root_local, root_utc);
+			}
+		}
+
+		prev_f = cur_f;
+		prev_local_sec = cur_local_sec;
+	}
+
+	if (!res->moonrise.valid && !res->moonset.valid) {
+		double jd_noon = (double)mid_utc_epoch / 86400.0 + 2440587.5;
+		double f_noon = moon_alt_minus_thresh(jd_noon, lat_rad,
+						      lon_rad, dip_deg,
+						      p->no_refraction);
+		res->status = (f_noon >= 0.0) ?
+			SUNRISET_STATUS_POLAR_DAY :
+			SUNRISET_STATUS_POLAR_NIGHT;
+	} else {
+		res->status = SUNRISET_STATUS_NORMAL;
+	}
+
+	(void)jd0;
+	return SUNRISET_OK;
+}
