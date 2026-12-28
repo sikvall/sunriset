@@ -14,13 +14,13 @@
 
 ## Installation & Linking
 
-Build and install the static library (`libsunriset.a`), versioned shared library (`libsunriset.so.1.0.0` with `SONAME` `libsunriset.so.1` and `libsunriset.so` symlinks), public headers (`sunriset.h`, `version.h`), and `pkg-config` file (`sunriset.pc`):
+Build and install the static library (`libsunriset.a`), versioned shared library (`libsunriset.so.<version>` with `SONAME` `libsunriset.so.1` and `libsunriset.so` symlinks), public headers (`sunriset.h`, `version.h`), and `pkg-config` file (`sunriset.pc`):
 
 ```sh
 make lib
 sudo make install          # installs under /usr/local by default
 # or:
-make deb && sudo dpkg -i sunriset_1.0.0_amd64.deb
+make deb && sudo dpkg -i sunriset_<version>_amd64.deb
 ```
 
 Generate HTML API documentation with Doxygen:

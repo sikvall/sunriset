@@ -13,7 +13,8 @@ _sunriset()
 	      -a --astronomical --twilight --angle --no-refraction
 	      -M --moon --moon-icons --now --at --photo --map --watch
 	      -f --format -j --json -C --columns -s --seconds
-	      --no-header --color --no-color -h --help -v --version"
+	      --no-header --color --no-color --config --config-create
+	      -h --help -v --version"
 
 	case "${prev}" in
 	-f|--format)
@@ -34,6 +35,10 @@ _sunriset()
 		;;
 	-m|--month)
 		COMPREPLY=( $(compgen -W "jan feb mar apr may jun jul aug sep oct nov dec" -- "${cur}") )
+		return 0
+		;;
+	--config)
+		COMPREPLY=( $(compgen -f -- "${cur}") )
 		return 0
 		;;
 	-C|--columns)

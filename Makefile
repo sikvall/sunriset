@@ -177,6 +177,7 @@ tarball: $(DIST_FILES)
 deb: all
 	@rm -rf .deb-stage $(PC_FILE)
 	$(MAKE) install PREFIX=/usr DESTDIR=$(CURDIR)/.deb-stage
+	@gzip -9n .deb-stage/usr/share/man/man1/sunriset.1
 	@rm -f $(PC_FILE)
 	@$(MAKE) $(PC_FILE) PREFIX=$(PREFIX)
 	@install -d .deb-stage/DEBIAN

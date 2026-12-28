@@ -43,6 +43,8 @@ _sunriset() {
     '--no-header[Suppress headers]' \
     '--color[Force ANSI colors]' \
     '--no-color[Disable ANSI colors]' \
+    '--config[Use alternate config file]:file:_files' \
+    '--config-create[Create a starter config file]' \
     '(-h --help)'{-h,--help}'[Show help]' \
     '(-v --version)'{-v,--version}'[Show version]'
 }

@@ -1,4 +1,4 @@
-# Sunriset v1.0.0 — Project Specification
+# Sunriset v1.0.1 — Project Specification
 
 Copyright (c) 2026 Täpp-Anders Sikvall `<anders@sikvall.se>`  
 License: MIT (`SPDX-License-Identifier: MIT`)
@@ -26,6 +26,7 @@ The file `include/version.h` is always the sole authority for the current versio
 ```sh
 sunriset --lat 60.5 --long 17.6 [DATE OPTIONS] [OPTIONS]
 sunriset --grid JP80tm [DATE OPTIONS] [OPTIONS]
+sunriset [--config <file>] --config-create
 sunriset [OPTIONS]   # when default location is set in config or SUNRISET_* env vars
 ```
 
@@ -93,7 +94,7 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 | `--at <HH:MM[:SS]>` | Evaluate `--now` sky snapshot (default) or `--map` at a specific local wall-clock time on the target date. |
 | `--photo` | Photography light windows: Morning Blue Hour (`-6°`..`-4°`), Morning Golden Hour (`-4°`..`+6°`), Solar Noon, Evening Golden Hour (`+6°`..`-4°`), and Evening Blue Hour (`-4°`..`-6°`). Supports table and JSON (`-j`). |
 | `--map` | Render a high-resolution 76×36 (18-row Unicode half-block) world greyline & solar terminator map with rounded borders, lat/lon scale, 5-level ANSI 256-color twilight shading, subsolar (`☉`), sublunar (`☾`), observer QTH (`★`), and optional `--dx` target (`◆`) with great-circle path (`·`). Uses ANSI color when stdout is a TTY (force with `--color` or `FORCE_COLOR=1`; disable with `--no-color`). Can be combined with `--now` for a combined live dashboard. |
-| `--watch [min]` | Continuously clear and refresh output every `<min>` minutes (default `1` minute; accepts fractional minutes such as `0.5`, range `(0, 1440]`). Hides the terminal cursor while active and exits cleanly on `SIGINT`/`SIGTERM`. |
+| `--watch [min]` | Continuously clear and refresh output every `<min>` minutes (default: `watch_interval` from config or `1` minute; accepts fractional minutes such as `0.5`, range `(0, 1440]`). Hides the terminal cursor while active and exits cleanly on `SIGINT`/`SIGTERM`. |
 
 ### 2.7 Output & General Options
 
@@ -106,17 +107,26 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 | `--no-header` | Suppress metadata header, monthly banners/headers, solstice/equinox & Moon phase footers, and CSV header row (no-op for JSON). |
 | `--color` | Force ANSI terminal colors (useful with `watch -c` or pipes). |
 | `--no-color` | Disable ANSI terminal colors (e.g. on `--map`). |
+| `--config <file>` | Load configuration defaults exclusively from `<file>` instead of `~/.sunrisetrc` and `~/.config/sunriset/config` (exits with error if unreadable). With `--config-create`, writes the starter file to `<file>`. |
+| `--config-create` | Generate a richly commented starter configuration file at `$XDG_CONFIG_HOME/sunriset/config` (or `~/.config/sunriset/config`, or `--config <file>`), creating parent directories automatically. Refuses to overwrite an existing file. |
 | `-h, --help` | Display usage information and exit. |
 | `-v, --version` | Display version, build date/time, copyright, and license, then exit. |
 
 ### 2.8 Configuration Files & Environment Variables
 
 Defaults are loaded in ascending priority (CLI arguments always win):
-1. `~/.sunrisetrc`
-2. `$XDG_CONFIG_HOME/sunriset/config` (fallback: `~/.config/sunriset/config`)
-3. Environment variables: `SUNRISET_GRID`, `SUNRISET_LAT`, `SUNRISET_LONG` / `SUNRISET_LON`, `SUNRISET_TZ`, `SUNRISET_DST` (`eu` | `us` | `none`), `SUNRISET_HEIGHT`, `SUNRISET_FORMAT`, `SUNRISET_COLUMNS`.
+1. `~/.sunrisetrc` (skipped when `--config <file>` is given)
+2. `$XDG_CONFIG_HOME/sunriset/config` (fallback: `~/.config/sunriset/config`), or `<file>` when `--config <file>` is given
+3. Environment variables: `SUNRISET_GRID`, `SUNRISET_LAT`, `SUNRISET_LONG` / `SUNRISET_LON`, `SUNRISET_TZ`, `SUNRISET_DST` (`eu` | `us` | `none`), `SUNRISET_HEIGHT`, `SUNRISET_FORMAT`, `SUNRISET_COLUMNS`
+4. Command-line options
 
-Config files use simple `key = value` lines with `#` or `;` comments (supported keys: `grid`, `lat`, `long`/`lon`, `tz`, `dst`, `height`, `format`, `columns`, `moon`, `moon_icons`, `seconds`).
+Config files use `key = value` lines; blank lines and `#`/`;` comments (full-line or inline outside quotes) are ignored, values may be single- or double-quoted, and booleans accept `true`/`false`, `yes`/`no`, `on`/`off`, or `1`/`0`. Supported keys:
+- `grid`, `lat`, `long` (`lon`), `tz` (`local` | `utc` | `[±]HH[:MM]`), `dst` (`eu` | `us` | `none`)
+- `format` (`table` | `csv` | `json`), `columns`, `moon`, `moon_icons`, `seconds`, `color` (`auto` | `always` | `never`), `no_header`
+- `twilight` (`official` | `civil` | `nautical` | `astronomical`), `angle`, `height`, `screening_height`, `layer` (`d` | `e` | `f2`), `no_refraction`
+- `greyline_window`, `watch_interval`
+
+See `man sunriset` (`man/sunriset.1`) for ready-to-use profile examples (home QTH, amateur radio DX/contest, ionospheric D-layer, astrophotography, and headless scripting).
 
 ---
 
@@ -166,7 +176,7 @@ src/moon.c                 Meeus lunar illumination, quarter, phases, position, 
 src/grid.c                 Maidenhead grid locator & great-circle geodesic math
 src/timeutil.c             Dates, Julian days, timezones, manual / EU / US DST
 src/cli.h                  Internal CLI declarations
-src/config.c               Config file (~/.sunrisetrc, XDG) & SUNRISET_* env loader
+src/config.c               Config loader (--config, --config-create, XDG, ~/.sunrisetrc, SUNRISET_*)
 src/cli.c                  Custom CLI argument parser (with DMS) & validation
 src/format.c               Table, CSV, JSON, snapshot, photo & DX formatters
 src/map.c                  76x36 Unicode half-block world greyline & terminator map

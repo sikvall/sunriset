@@ -716,6 +716,11 @@ int main(int argc, char **argv)
 		       SUNRISET_LICENSE);
 		return EXIT_SUCCESS;
 	}
+	if (opts.config_create) {
+		return cli_create_config(opts.config_path[0] ?
+					 opts.config_path : NULL) == 0
+		       ? EXIT_SUCCESS : EXIT_FAILURE;
+	}
 
 	if (!opts.watch_mode)
 		return run_once(&opts);

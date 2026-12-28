@@ -726,7 +726,10 @@ void cli_print_usage(void)
 	       "  -s, --seconds             Show HH:MM:SS precision\n"
 	       "  --no-header               Suppress table/CSV headers\n"
 	       "  --color                   Force ANSI colors (e.g. for watch -c / pipes)\n"
-	       "  --no-color                Disable ANSI colors\n"
+	       "  --no-color                Disable ANSI colors\n\n"
+	       "Configuration & info:\n"
+	       "  --config <file>           Use alternate config file instead of standard paths\n"
+	       "  --config-create           Create a starter config file (or at --config <file>)\n"
 	       "  -h, --help                Show this help and exit\n"
 	       "  -v, --version             Show version and exit\n",
 	       SUNRISET_VERSION);
@@ -745,14 +748,51 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 	int date_flags = 0;
 	int has_month = 0, has_year = 0;
 	int cli_has_lat = 0, cli_has_lon = 0, cli_has_grid = 0;
-	int cli_has_tz = 0, cli_has_utc = 0;
+	int cli_has_tz = 0, cli_has_utc = 0, cli_has_event = 0;
 
 	memset(opts, 0, sizeof(*opts));
 	opts->dst.offset_sec = 3600;
 	opts->greyline_half_min = 30.0;
 	opts->watch_interval_sec = 60;
 
-	cli_load_defaults(opts);
+	/* Pre-scan for help/version and --config / --config-create */
+	for (i = 1; i < argc; i++) {
+		const char *arg = argv[i];
+
+		if (strcmp(arg, "-h") == 0 || strcmp(arg, "--help") == 0) {
+			opts->show_help = 1;
+			return 0;
+		} else if (strcmp(arg, "-v") == 0 ||
+			   strcmp(arg, "--version") == 0) {
+			opts->show_version = 1;
+			return 0;
+		} else if (strcmp(arg, "--config-create") == 0) {
+			opts->config_create = 1;
+		} else if (strcmp(arg, "--config") == 0 ||
+			   strncmp(arg, "--config=", 9) == 0) {
+			const char *eq = strchr(arg, '=');
+			const char *cval = take_arg(argc, argv, &i, eq);
+
+			if (!cval || *cval == '\0') {
+				fprintf(stderr,
+					"sunriset: --config requires a file path\n");
+				return -1;
+			}
+			if (strlen(cval) >= sizeof(opts->config_path)) {
+				fprintf(stderr,
+					"sunriset: --config path too long\n");
+				return -1;
+			}
+			strcpy(opts->config_path, cval);
+		}
+	}
+
+	if (opts->config_create)
+		return 0;
+
+	if (cli_load_defaults(opts, opts->config_path[0] ?
+			      opts->config_path : NULL) != 0)
+		return -1;
 
 	for (i = 1; i < argc; i++) {
 		const char *arg = argv[i];
@@ -1003,29 +1043,36 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			}
 			opts->has_height = 1;
 			opts->no_refraction = 1;
+		} else if (strcmp(arg, "--config") == 0) {
+			(void)take_arg(argc, argv, &i, eq);
+		} else if (strcmp(arg, "--config-create") == 0) {
+			/* handled in pre-scan */
 		} else if (strcmp(arg, "-c") == 0 || strcmp(arg, "--civil") == 0) {
-			if (opts->has_event) {
+			if (cli_has_event) {
 				fprintf(stderr, "sunriset: conflicting twilight/angle options\n");
 				return -1;
 			}
 			opts->event = SUNRISET_EVENT_CIVIL;
 			opts->has_event = 1;
+			cli_has_event = 1;
 		} else if (strcmp(arg, "-n") == 0 || strcmp(arg, "--nautical") == 0) {
-			if (opts->has_event) {
+			if (cli_has_event) {
 				fprintf(stderr, "sunriset: conflicting twilight/angle options\n");
 				return -1;
 			}
 			opts->event = SUNRISET_EVENT_NAUTICAL;
 			opts->has_event = 1;
+			cli_has_event = 1;
 		} else if (strcmp(arg, "-a") == 0 || strcmp(arg, "--astronomical") == 0) {
-			if (opts->has_event) {
+			if (cli_has_event) {
 				fprintf(stderr, "sunriset: conflicting twilight/angle options\n");
 				return -1;
 			}
 			opts->event = SUNRISET_EVENT_ASTRONOMICAL;
 			opts->has_event = 1;
+			cli_has_event = 1;
 		} else if (strcmp(arg, "--twilight") == 0) {
-			if (opts->has_event) {
+			if (cli_has_event) {
 				fprintf(stderr, "sunriset: conflicting twilight/angle options\n");
 				return -1;
 			}
@@ -1047,10 +1094,11 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				return -1;
 			}
 			opts->has_event = 1;
+			cli_has_event = 1;
 		} else if (strcmp(arg, "--angle") == 0) {
 			char *end = NULL;
 
-			if (opts->has_event) {
+			if (cli_has_event) {
 				fprintf(stderr, "sunriset: conflicting twilight/angle options\n");
 				return -1;
 			}
@@ -1071,6 +1119,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			}
 			opts->event = SUNRISET_EVENT_CUSTOM;
 			opts->has_event = 1;
+			cli_has_event = 1;
 		} else if (strcmp(arg, "--no-refraction") == 0) {
 			opts->no_refraction = 1;
 		} else if (strcmp(arg, "-M") == 0 || strcmp(arg, "--moon") == 0) {
@@ -1123,8 +1172,6 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 					(int)llround(mins * 60.0);
 				if (opts->watch_interval_sec < 1)
 					opts->watch_interval_sec = 1;
-			} else {
-				opts->watch_interval_sec = 60;
 			}
 		} else if (strcmp(arg, "--color") == 0) {
 			opts->force_color = 1;

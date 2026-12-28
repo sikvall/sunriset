@@ -71,6 +71,8 @@ enum cli_col {
 struct cli_opts {
 	int show_help;            /**< Non-zero if -h/--help was requested. */
 	int show_version;         /**< Non-zero if -v/--version was requested. */
+	int config_create;        /**< Non-zero if --config-create was requested. */
+	char config_path[512];    /**< Optional explicit config file (--config). */
 
 	int has_lat;              /**< Non-zero if --lat was provided. */
 	int has_lon;              /**< Non-zero if --long/--lon was provided. */
@@ -191,8 +193,17 @@ int cli_parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
 /**
  * @brief Load default options from config files and SUNRISET_* environment variables.
  * @param opts Options structure to populate with defaults.
+ * @param config_path Optional explicit config file path (replaces standard config files).
+ * @return 0 on success, -1 if @p config_path was specified and could not be opened.
  */
-void cli_load_defaults(struct cli_opts *opts);
+int cli_load_defaults(struct cli_opts *opts, const char *config_path);
+
+/**
+ * @brief Create a commented starter configuration file.
+ * @param explicit_path Optional target path, or NULL for the standard XDG path.
+ * @return 0 on success, -1 on error (message printed to stderr).
+ */
+int cli_create_config(const char *explicit_path);
 
 /**
  * @brief Parse and validate command-line arguments.

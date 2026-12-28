@@ -12,7 +12,7 @@ A fast, zero-dependency C11 command-line tool and reusable library (`libsunriset
 - **Instant sky snapshot & live watch (`--now`, `--at`, `--watch`):** Live Sun and Moon azimuth/elevation, sky state, countdown to the next solar event, daylight delta vs. yesterday, and built-in `--watch [min]` continuous terminal refresh (combinable with `--map` for a live dashboard).
 - **Photography light windows (`--photo`):** Morning and evening Blue Hour (`-6°` to `-4°`) and Golden Hour (`-4°` to `+6°`) schedules.
 - **Lunar data (`-M`, `--moon-icons`):** Illumination %, lunar quarter (`Q1`–`Q4`), optional Unicode Moon glyphs (`🌑`–`🌘`), moonrise, moonset, and exact timestamps for major Moon phases (New, First Quarter, Full, Last Quarter) within the queried range.
-- **Flexible date ranges & config defaults:** Today (default), single day (`-d`), custom range (`--date-start`/`--date-end`), month(s) (`-m jan,feb,mar`), or full year (`-y`). Set defaults in `~/.config/sunriset/config`, `~/.sunrisetrc`, or `SUNRISET_*` environment variables.
+- **Flexible date ranges & config profiles:** Today (default), single day (`-d`), custom range (`--date-start`/`--date-end`), month(s) (`-m jan,feb,mar`), or full year (`-y`). Generate a commented starter config with `--config-create`, switch profiles with `--config <file>`, or use `~/.config/sunriset/config`, `~/.sunrisetrc`, and `SUNRISET_*` environment variables.
 - **Timezones & DST:** Longitude-derived ±7.5° local zones by default, `--utc`, explicit `--tz [±]HH[:MM]`, OS timezone with per-day DST (`--tz local`), standardized EU DST (`--eu-dst`), US/North American DST (`--us-dst`), or manual `--dst-start` / `--dst-end` / `--dst-offset`.
 - **Output formats & visual timeline:** Aligned text tables (with per-month headers and a 24-hour Unicode daylight/twilight `bar` column), CSV (`-f csv`), JSON (`-j` / `--json`), selectable columns (`-C, --columns`), seconds precision (`-s`), and `--no-header`.
 - **Reusable C11 library (`libsunriset`):** Versioned shared library (`libsunriset.so.1`), static library (`libsunriset.a`), `pkg-config` (`sunriset.pc`), man page (`sunriset.1`), and shell completions (`bash`, `zsh`, `fish`). See [LIBREADME.md](LIBREADME.md).
@@ -20,7 +20,7 @@ A fast, zero-dependency C11 command-line tool and reusable library (`libsunriset
 ## Building & Installing
 
 ```sh
-make            # builds libsunriset.a, libsunriset.so.1.0.0 (+ symlinks), sunriset, sunriset.pc
+make            # builds libsunriset.a, libsunriset.so.<version> (+ symlinks), sunriset, sunriset.pc
 make static     # builds a statically linked sunriset binary (or: make STATIC=1)
 make test       # runs the 122-test unit & astronomical reference suite
 make docs       # generates HTML API documentation via Doxygen into docs/html/
@@ -52,10 +52,14 @@ sunriset --grid JP80tm --now --moon-icons
 sunriset -g JP80tm --now --map --moon-icons --watch
 sunriset -g JP80tm --dx PM95vq --map --watch 5
 
-# Save your home QTH once so you can just run `sunriset` with no flags
-mkdir -p ~/.config/sunriset
-printf "grid = JP80tm\ntz = local\nmoon_icons = true\n" > ~/.config/sunriset/config
+# Generate a richly commented starter config file and edit it once
+sunriset --config-create
+$EDITOR ~/.config/sunriset/config
 sunriset --now
+
+# Or keep separate profiles (e.g. home, portable, contest) and switch with --config
+sunriset --config ~/.config/sunriset/portable.conf --config-create
+sunriset --config ~/.config/sunriset/portable.conf --now --map
 ```
 
 ### Visual Daylight Curves, Seasons & Polar Extremes

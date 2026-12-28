@@ -32,7 +32,8 @@ static void test_calendar_and_tz(void)
 	struct sunriset_datetime dt, dt2;
 	int64_t epoch;
 
-	CHECK(strcmp(sunriset_version(), "1.0.0") == 0, "library version 1.0.0");
+	CHECK(strcmp(sunriset_version(), SUNRISET_VERSION) == 0,
+	      "library version matches SUNRISET_VERSION");
 
 	CHECK(sunriset_is_leap_year(2024) == 1, "2024 is leap year");
 	CHECK(sunriset_is_leap_year(2026) == 0, "2026 is not leap year");
