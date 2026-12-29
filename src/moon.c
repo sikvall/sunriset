@@ -338,6 +338,7 @@ static int64_t local_midnight_utc(int64_t date_epoch_utc,
 	int64_t t_std = date_epoch_utc - p->tz_offset_sec;
 
 	if (p->dst.enabled) {
+		/* If local 00:00 falls inside DST, UTC midnight is shifted by dst.offset_sec */
 		int64_t t_dst = t_std - p->dst.offset_sec;
 
 		if (sunriset_dst_offset_at(&p->dst, p->tz_offset_sec,
@@ -452,6 +453,7 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 			double flo = prev_f;
 			int iter;
 
+			/* 14 bisections shrink the <=1 h bracket below 0.25 s */
 			for (iter = 0; iter < 14; iter++) {
 				double mid = 0.5 * (lo + hi);
 				double fmid = moon_alt_minus_thresh(
@@ -493,6 +495,7 @@ int sunriset_moon_calc(const struct sunriset_date *d,
 	}
 
 	if (!res->moonrise.valid && !res->moonset.valid) {
+		/* No horizon crossing today: check whether Moon stayed above or below */
 		double jd_noon = (double)mid_utc_epoch / 86400.0 + 2440587.5;
 		double f_noon = moon_alt_minus_thresh(jd_noon, lat_rad,
 						      lon_rad, dip_deg,
@@ -636,6 +639,7 @@ int sunriset_moon_phases_in_range(int64_t start_utc, int64_t end_utc,
 			double d0 = moon_phase_diff((double)t, targets[k]);
 			double d1 = moon_phase_diff((double)next_t, targets[k]);
 
+			/* Guard (d1 - d0) < 90 deg to ignore the +/-180 deg wrap-around jump */
 			if (d0 < 0.0 && d1 >= 0.0 && (d1 - d0) < 90.0) {
 				double lo = (double)t;
 				double hi = (double)next_t;
@@ -644,6 +648,7 @@ int sunriset_moon_phases_in_range(int64_t start_utc, int64_t end_utc,
 				int64_t root_ep;
 				int dst_off;
 
+				/* 18 bisections shrink the 6 h bracket below 0.1 s */
 				for (iter = 0; iter < 18; iter++) {
 					double mid = 0.5 * (lo + hi);
 					double fmid = moon_phase_diff(

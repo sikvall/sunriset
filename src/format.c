@@ -113,6 +113,7 @@ static void fmt_time(const struct sunriset_time *t, int show_sec,
 	s = t->sec;
 
 	if (!show_sec) {
+		/* Round to nearest minute, carrying 23:59:30+ into +1d 00:00 */
 		if (s >= 30) {
 			m++;
 			if (m >= 60) {
@@ -158,6 +159,7 @@ static void fmt_durations(double daylight_sec, int show_sec,
 			dmin = 0;
 		if (dmin > 1440)
 			dmin = 1440;
+		/* Derive night from rounded daylight so Daylight + Night always equals 24:00 */
 		nmin = 1440 - dmin;
 		snprintf(day_buf, day_sz, "%02d:%02d", dmin / 60, dmin % 60);
 		snprintf(night_buf, night_sz, "%02d:%02d", nmin / 60, nmin % 60);
@@ -344,6 +346,7 @@ static void fmt_daylight_bar(const struct cli_day_row *row,
 
 	buf[0] = '\0';
 	for (h = 0; h < 24; h++) {
+		/* Sample the midpoint (HH:30) of each 1-hour timeline bin */
 		double mid_sec = ((double)h + 0.5) * 3600.0;
 		const char *ch = "\xe2\x96\x91"; /* ░ night */
 
@@ -732,6 +735,7 @@ static void print_table(const struct cli_opts *opts,
 				struct sunriset_datetime rdt = *dt;
 				int64_t ep = 0;
 
+				/* Add 30 s before truncating seconds to round to nearest minute with date rollover */
 				if (sunriset_datetime_to_epoch(dt, &ep) ==
 				    SUNRISET_OK)
 					sunriset_epoch_to_datetime(ep + 30,
@@ -767,6 +771,7 @@ static void print_table(const struct cli_opts *opts,
 				struct sunriset_datetime rdt = *dt;
 				int64_t ep = 0;
 
+				/* Add 30 s before truncating seconds to round to nearest minute with date rollover */
 				if (sunriset_datetime_to_epoch(dt, &ep) ==
 				    SUNRISET_OK)
 					sunriset_epoch_to_datetime(ep + 30,
@@ -887,6 +892,7 @@ static void print_json(const struct cli_opts *opts,
 			enum cli_col col = opts->cols[c];
 			const char *key = col_key_machine(col);
 
+			/* Emit numeric angles unquoted, absent optional events as null, else quoted strings */
 			fmt_cell(opts, &rows[r], col, 0, cell, sizeof(cell));
 			if (col == COL_MOON && rows[r].has_moon) {
 				printf("\"%s\": {\"illumination_pct\": %.1f, "
@@ -1145,6 +1151,7 @@ int format_photo(const struct cli_opts *opts,
 		p.screening_height_m = 0.0;
 		p.no_refraction = 0;
 
+		/* Photography windows: Blue Hour (-6..-4 deg) and Golden Hour (-4..+6 deg) */
 		p.event = SUNRISET_EVENT_CIVIL;
 		sunriset_calc(&dates[i], &p, &r_m6);
 

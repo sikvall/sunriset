@@ -73,12 +73,15 @@ static void solar_position_full(double jd, double *lambda_deg,
 	double t, l0, m, e, c, sun_true_lon, omega, lambda;
 	double eps0, eps, y, l0_rad, m_rad;
 
+	/* Julian centuries since J2000.0 (2000-01-01 12:00 TT) */
 	t = (jd - 2451545.0) / 36525.0;
 
+	/* Geometric mean longitude, mean anomaly, and Earth orbital eccentricity */
 	l0 = norm_deg(280.46646 + t * (36000.76983 + 0.0003032 * t));
 	m = 357.52911 + t * (35999.05029 - 0.0001537 * t);
 	e = 0.016708634 - t * (0.000042037 + 0.0000001267 * t);
 
+	/* Equation of center and apparent longitude (aberration + lunar node nutation) */
 	m_rad = m * DEG_TO_RAD;
 	c = sin(m_rad) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
 	    sin(2.0 * m_rad) * (0.019993 - 0.000101 * t) +
@@ -89,6 +92,7 @@ static void solar_position_full(double jd, double *lambda_deg,
 	lambda = norm_deg(sun_true_lon - 0.00569 -
 			  0.00478 * sin(omega * DEG_TO_RAD));
 
+	/* Mean and nutation-corrected obliquity of the ecliptic */
 	eps0 = 23.0 + (26.0 + (21.448 - t * (46.815 + t * (0.00059 -
 	       0.001813 * t))) / 60.0) / 60.0;
 	eps = eps0 + 0.00256 * cos(omega * DEG_TO_RAD);
@@ -181,6 +185,7 @@ int sunriset_calc_zenith(const struct sunriset_params *p, double *zenith_deg)
 	}
 
 	if (p->height_m > 0.0) {
+		/* Geometric dip for a ray tangent to screening_height_m (e.g. ozone layer) */
 		double ratio = (SUNRISET_EARTH_RADIUS_M +
 				p->screening_height_m) /
 			       (SUNRISET_EARTH_RADIUS_M + p->height_m);
@@ -218,6 +223,7 @@ static void fill_time(struct sunriset_time *out, double utc_sec,
 		day_offset = total_sec / 86400;
 		day_sec = (double)(total_sec % 86400);
 	} else {
+		/* Floor-divide negative seconds so day_sec remains in [0, 86400) */
 		day_offset = (total_sec - 86399) / 86400;
 		day_sec = (double)(total_sec - day_offset * 86400);
 	}
@@ -247,6 +253,7 @@ static int solve_hour_angle(double lat_rad, double decl_rad,
 	num = cos(zenith_rad) - sin(lat_rad) * sin(decl_rad);
 	den = cos(lat_rad) * cos(decl_rad);
 
+	/* At the exact poles cos(lat) == 0; sign of num decides polar day vs night */
 	if (fabs(den) <= 1e-12)
 		return (num <= 0.0) ? 1 : -1;
 
@@ -317,7 +324,8 @@ int sunriset_calc(const struct sunriset_date *d,
 
 	/*
 	 * Center the solar day on the solar noon that falls on the
-	 * requested calendar date in the active output timezone.
+	 * requested calendar date in the active output timezone
+	 * (mean solar noon is 12:00 UTC minus 4 min per degree east).
 	 */
 	noon_utc_min = 720.0 - 4.0 * p->lon;
 	noon_local_min = noon_utc_min + (double)p->tz_offset_sec / 60.0;
@@ -597,6 +605,7 @@ int sunriset_solar_position(int64_t utc_epoch, double lat, double lon,
 	if (utc_min < 0.0)
 		utc_min += 1440.0;
 
+	/* True solar time in minutes; subsolar longitude is where TST == 12:00 (720 min) */
 	tst = utc_min + eot_min + 4.0 * lon;
 	ha_deg = norm_lon_180(tst / 4.0 - 180.0);
 	ha_rad = ha_deg * DEG_TO_RAD;

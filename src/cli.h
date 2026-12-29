@@ -181,14 +181,32 @@ int cli_parse_tz_offset(const char *s, int allow_neg, int min_sec,
 			int max_sec, int *out_sec);
 
 /**
- * @brief Parse a comma-separated list of unique output column names.
- * @param s Input column list string.
- * @param cols Output column array.
- * @param num_cols Output column count.
+ * @brief Parse or modify a comma-separated list of output column names.
+ *
+ * When @p s begins with '+' or '-', columns are added to or removed from the
+ * existing @p cols array in place (a leading '+' or '-' applies to subsequent
+ * unprefixed items until another '+' or '-' is encountered). Otherwise, @p cols
+ * is replaced with the specified unique columns.
+ *
+ * @param s Input column list or modifier string.
+ * @param cols Input/output column array.
+ * @param num_cols Input/output column count.
  * @return 0 on success, -1 on error.
  */
 int cli_parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
 		      int *num_cols);
+
+/**
+ * @brief Apply a column list or +/- column modifier string to @p opts.
+ *
+ * If @p s begins with '+' or '-' and @p opts has no explicit columns yet,
+ * initializes the column list from the current defaults before modifying it.
+ *
+ * @param opts Options structure to update.
+ * @param s Input column list or modifier string.
+ * @return 0 on success, -1 on error.
+ */
+int cli_apply_columns(struct cli_opts *opts, const char *s);
 
 /**
  * @brief Load default options from config files and SUNRISET_* environment variables.

@@ -92,6 +92,7 @@ int sunriset_date_valid(const struct sunriset_date *d)
 
 	if (!d)
 		return 0;
+	/* 1583 is the first full year of the Gregorian calendar */
 	if (d->year < 1583 || d->year > 9999)
 		return 0;
 	if (d->month < 1 || d->month > 12)
@@ -213,6 +214,11 @@ static int64_t days_from_civil(int y, int m, int d)
 {
 	int64_t era, yoe, doy, doe;
 
+	/*
+	 * Shift Jan/Feb to the end of the previous year so Feb 29 becomes the
+	 * final day of the year. 719468 is the day count from 0000-03-01 to
+	 * 1970-01-01; 146097 is the exact number of days in a 400-year era.
+	 */
 	if (m <= 2)
 		y--;
 	era = (y >= 0 ? y : y - 399) / 400;
@@ -298,6 +304,10 @@ int sunriset_epoch_to_datetime(int64_t epoch_sec,
 	if (!dt)
 		return SUNRISET_ERR_NULL;
 
+	/*
+	 * C integer division truncates toward zero; adjust negative remainders
+	 * to floor division so pre-1970 timestamps keep time-of-day in [0, 86400).
+	 */
 	days = epoch_sec / 86400;
 	rem = epoch_sec % 86400;
 	if (rem < 0) {
@@ -362,6 +372,7 @@ int sunriset_dst_validate(const struct sunriset_dst *dst, int base_tz_sec)
 	if (err != SUNRISET_OK)
 		return SUNRISET_ERR_DST;
 
+	/* dst->start is in base standard time; dst->end is in active DST wall time */
 	start_utc -= base_tz_sec;
 	end_utc -= (base_tz_sec + dst->offset_sec);
 	if (start_utc == end_utc)
@@ -389,6 +400,7 @@ int sunriset_dst_offset_at(const struct sunriset_dst *dst, int base_tz_sec,
 	if (sunriset_datetime_to_epoch(&dst->end, &end_utc) != SUNRISET_OK)
 		return 0;
 
+	/* dst->start is in base standard time; dst->end is in active DST wall time */
 	start_utc -= base_tz_sec;
 	end_utc -= (base_tz_sec + dst->offset_sec);
 	if (start_utc == end_utc)
@@ -463,6 +475,7 @@ int sunriset_dst_eu(int year, int base_tz_sec, struct sunriset_dst *dst)
 
 	dst->enabled = 1;
 	dst->offset_sec = 3600;
+	/* Store start in standard time and end in DST wall time for sunriset_dst_offset_at() */
 	sunriset_epoch_to_datetime(start_ep + base_tz_sec, &dst->start);
 	sunriset_epoch_to_datetime(end_ep + base_tz_sec + dst->offset_sec,
 				   &dst->end);

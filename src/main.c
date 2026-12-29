@@ -44,6 +44,7 @@ static int os_tz_offset_for_date(const struct sunriset_date *d)
 	int64_t ep_l = 0, ep_u = 0;
 	time_t t;
 
+	/* Probe local noon with tm_isdst=-1 so 00:00-03:00 DST transitions do not skew the date */
 	memset(&tm_local, 0, sizeof(tm_local));
 	tm_local.tm_year = d->year - 1900;
 	tm_local.tm_mon = d->month - 1;
@@ -188,6 +189,7 @@ static void resolve_instant(const struct cli_opts *opts,
 			sunriset_dst_eu(local_dt->year, off, &dst);
 		else if (opts->us_dst)
 			sunriset_dst_us(local_dt->year, off, &dst);
+		/* Probe UTC assuming DST first so wall times inside DST resolve with the DST offset */
 		dst_off = sunriset_dst_offset_at(&dst, off,
 						 wall_ep - off - dst.offset_sec);
 		*utc_epoch = wall_ep - off - dst_off;
@@ -231,6 +233,7 @@ static int append_day(const struct sunriset_date *d,
 	if (need_bar) {
 		struct sunriset_params cp = *params;
 
+		/* Civil twilight (-6 deg) rejects height/refraction overrides in sunriset_calc_zenith() */
 		cp.height_m = 0.0;
 		cp.screening_height_m = 0.0;
 		cp.no_refraction = 0;
@@ -646,6 +649,7 @@ static int run_once(const struct cli_opts *opts_in)
 				dst_ptr = &opts.dst;
 			}
 
+			/* Pad UTC window by +-1 day so phases near local midnight are not missed */
 			sunriset_moon_phases_in_range(
 				ep_s - 86400, ep_e + 86400,
 				opts.tz_offset_sec, dst_ptr,
@@ -743,7 +747,7 @@ int main(int argc, char **argv)
 			struct timespec ts;
 
 			if (is_tty)
-				fputs("\033[2J\033[H", stdout);
+				fputs("\033[2J\033[H", stdout); /* clear screen & cursor home */
 
 			rc = run_once(&opts);
 			if (rc != EXIT_SUCCESS)

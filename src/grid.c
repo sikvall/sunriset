@@ -117,6 +117,7 @@ int sunriset_latlon_to_grid(double lat, double lon, int precision,
 
 	adj_lon = lon + 180.0;
 	adj_lat = lat + 90.0;
+	/* Clamp +180E/+90N just below the upper bound so floor() stays in field 'R' */
 	if (adj_lon >= 360.0)
 		adj_lon = 359.999999;
 	if (adj_lat >= 180.0)
@@ -201,6 +202,7 @@ int sunriset_geodesic(double lat1, double lon1, double lat2, double lon2,
 
 	sin_dp = sin(dphi * 0.5);
 	sin_dl = sin(dlam * 0.5);
+	/* Clamp haversine argument against floating-point overshoot at antipodes */
 	a = sin_dp * sin_dp + cos(phi1) * cos(phi2) * sin_dl * sin_dl;
 	if (a > 1.0)
 		a = 1.0;

@@ -362,7 +362,36 @@ Shorthand for
 .BR "\-\-format json" .
 .TP
 .BI \-C ", " \-\-columns " list"
-Comma-separated list of unique columns to display in tabular/CSV output.
+Comma-separated list of columns to display in tabular/CSV output.
+If
+.I list
+does not start with
+.B +
+or
+.BR \- ,
+it replaces the active column set with the listed unique columns in order.
+If
+.I list
+starts with
+.B +
+or
+.BR \- ,
+it modifies the existing column set (from configuration/environment defaults
+or the built-in defaults) by adding (\fB+\fR) or removing (\fB\-\fR) columns.
+A leading
+.B +
+or
+.B \-
+applies to all subsequent unprefixed items in the list until another
+.B +
+or
+.B \-
+prefix is given (e.g.
+.BR "\-C +bar,delta" ,
+.BR "\-C \-daylight,night" ,
+or
+.BR "\-C +bar,\-night" ).
+May be specified multiple times.
 See the
 .B COLUMNS
 section below for all supported column names.
@@ -563,7 +592,7 @@ Standardized DST rule when using a fixed UTC offset or longitude zone.
 Default output format.
 .TP
 .BI columns " = LIST"
-Comma-separated default column list (same names as \fB\-C\fR).
+Comma-separated default column list (same names and \fB+\fR/\fB\-\fR modifiers as \fB\-C\fR).
 .TP
 .BI moon " = true|false"
 Include lunar data by default.
@@ -984,6 +1013,15 @@ Override a saved config file temporarily from the environment:
 .RS 4
 .nf
 SUNRISET_TZ=utc SUNRISET_FORMAT=json sunriset \-d 2026\-06\-21
+.fi
+.RE
+.PP
+Add or remove columns relative to the default or configured column set:
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-C +noon_el,delta,bar
+sunriset \-g JP80tm \-C \-night,+bar
 .fi
 .RE
 .SH EXIT STATUS

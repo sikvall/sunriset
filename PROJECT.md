@@ -102,7 +102,7 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 | --- | --- |
 | `-f, --format <fmt>` | Output format: `table` (default), `csv`, `json`. |
 | `-j, --json` | Output in JSON format (shorthand for `--format json`; mutually exclusive with `-f`). |
-| `-C, --columns <list>` | Comma-separated columns in output order (case-insensitive): `date`, `sunrise` (`dawn`), `sunset` (`dusk`), `noon`, `daylight`, `night`, `sunrise_az` (`dawn_az`), `sunset_az` (`dusk_az`), `noon_el` (`max_el`), `delta`, `bar`, `moonrise`, `moonset`, `moon`, `status`. Defaults: `date,sunrise,sunset,daylight,night` (table) and `date,sunrise,sunset,daylight,night,status` (csv/json), plus `moonrise,moonset,moon` when `-M`/`--moon` is active. |
+| `-C, --columns <list>` | Comma-separated columns in output order (case-insensitive): `date`, `sunrise` (`dawn`), `sunset` (`dusk`), `noon`, `daylight`, `night`, `sunrise_az` (`dawn_az`), `sunset_az` (`dusk_az`), `noon_el` (`max_el`), `delta`, `bar`, `moonrise`, `moonset`, `moon`, `status`. Prefix with `+` or `-` to add/remove columns relative to the existing set (either once in front of the list such as `+bar,delta` / `-daylight,night`, or per column such as `+bar,-night`); without `+`/`-`, replaces the column list. Defaults: `date,sunrise,sunset,daylight,night` (table) and `date,sunrise,sunset,daylight,night,status` (csv/json), plus `moonrise,moonset,moon` when `-M`/`--moon` is active. |
 | `-s, --seconds` | Include seconds in output times and durations (`HH:MM:SS`). |
 | `--no-header` | Suppress metadata header, monthly banners/headers, solstice/equinox & Moon phase footers, and CSV header row (no-op for JSON). |
 | `--color` | Force ANSI terminal colors (useful with `watch -c` or pipes). |

@@ -161,11 +161,13 @@ static void mark_dx_path(double lat1, double lon1, double lat2, double lon2,
 		dot = 1.0;
 	if (dot < -1.0)
 		dot = -1.0;
+	/* Skip coincident or antipodal endpoints where the short path is degenerate */
 	omega = acos(dot);
 	sin_o = sin(omega);
 	if (sin_o < 1e-6)
 		return;
 
+	/* Spherical linear interpolation (slerp) along the unit-sphere great circle */
 	for (i = 1; i < 128; i++) {
 		double f = (double)i / 128.0;
 		double a = sin((1.0 - f) * omega) / sin_o;
@@ -189,6 +191,7 @@ static void mark_dx_path(double lat1, double lon1, double lat2, double lon2,
  */
 static const char *row_lat_label(int tr)
 {
+	/* 18 terminal rows span +90..-90 deg (10 deg/row): 60N/30N/0/30S/60S */
 	switch (tr) {
 	case 3:
 		return "60\xc2\xb0N";
@@ -218,6 +221,7 @@ int render_world_map(const struct cli_opts *opts, int64_t utc_epoch,
 	struct sunriset_sky_pos sun_pos, moon_pos;
 	struct sunriset_datetime utc_dt;
 	unsigned char path_grid[MAP_ROWS][MAP_W];
+	/* Honor standard FORCE_COLOR env var (non-empty and != "0") for pipes/watch */
 	const char *fc = getenv("FORCE_COLOR");
 	int use_color = opts->force_color ||
 			(!opts->no_color &&
@@ -324,6 +328,11 @@ int render_world_map(const struct cli_opts *opts, int64_t utc_epoch,
 			}
 
 			if (use_color) {
+				/*
+				 * Pack two vertical pixels per cell via upper half-block
+				 * (U+2580): fg paints top pixel, bg paints bottom pixel.
+				 * Marker glyphs reuse bg so they stay legible over the map.
+				 */
 				int fg = pixel_color_256(land_top, el_top);
 				int bg = pixel_color_256(land_bot, el_bot);
 

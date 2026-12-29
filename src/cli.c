@@ -55,6 +55,7 @@ static int parse_int_exact(const char *s, size_t len, int *out)
 	int val = 0;
 	size_t i;
 
+	/* Cap at 9 digits to stay within signed 32-bit int without overflow */
 	if (len == 0 || len > 9)
 		return -1;
 	for (i = 0; i < len; i++) {
@@ -504,82 +505,240 @@ int cli_parse_tz_offset(const char *s, int allow_neg, int min_sec,
 }
 
 /**
- * @brief Parse a comma-separated list of unique output column names.
- * @param s Input column list string.
- * @param cols Output ordered array of @ref cli_col identifiers.
- * @param num_cols Output number of selected columns.
- * @return 0 on success, -1 on unknown or duplicate column name.
+ * @brief Parse a single output column name (case-insensitive).
+ * @param tok Column name token without leading +/- prefix.
+ * @param col Output column identifier.
+ * @return 0 on success, -1 on unknown column name.
+ */
+static int parse_col_name(const char *tok, enum cli_col *col)
+{
+	if (!tok || *tok == '\0')
+		return -1;
+	if (str_eq_ci(tok, "date"))
+		*col = COL_DATE;
+	else if (str_eq_ci(tok, "sunrise") || str_eq_ci(tok, "dawn"))
+		*col = COL_SUNRISE;
+	else if (str_eq_ci(tok, "sunset") || str_eq_ci(tok, "dusk"))
+		*col = COL_SUNSET;
+	else if (str_eq_ci(tok, "noon"))
+		*col = COL_NOON;
+	else if (str_eq_ci(tok, "daylight"))
+		*col = COL_DAYLIGHT;
+	else if (str_eq_ci(tok, "night"))
+		*col = COL_NIGHT;
+	else if (str_eq_ci(tok, "moonrise"))
+		*col = COL_MOONRISE;
+	else if (str_eq_ci(tok, "moonset"))
+		*col = COL_MOONSET;
+	else if (str_eq_ci(tok, "moon"))
+		*col = COL_MOON;
+	else if (str_eq_ci(tok, "sunrise_az") || str_eq_ci(tok, "dawn_az"))
+		*col = COL_SUNRISE_AZ;
+	else if (str_eq_ci(tok, "sunset_az") || str_eq_ci(tok, "dusk_az"))
+		*col = COL_SUNSET_AZ;
+	else if (str_eq_ci(tok, "noon_el") || str_eq_ci(tok, "max_el"))
+		*col = COL_NOON_EL;
+	else if (str_eq_ci(tok, "delta"))
+		*col = COL_DELTA;
+	else if (str_eq_ci(tok, "bar"))
+		*col = COL_BAR;
+	else if (str_eq_ci(tok, "status"))
+		*col = COL_STATUS;
+	else
+		return -1;
+	return 0;
+}
+
+/**
+ * @brief Populate the default output column list for the current options.
+ * @param opts Parsed options (uses include_moon and format).
+ * @param cols Output column array.
+ * @param num_cols Output column count.
+ */
+static void cli_default_columns(const struct cli_opts *opts,
+				enum cli_col cols[CLI_MAX_COLS], int *num_cols)
+{
+	int n = 0;
+
+	cols[n++] = COL_DATE;
+	cols[n++] = COL_SUNRISE;
+	cols[n++] = COL_SUNSET;
+	cols[n++] = COL_DAYLIGHT;
+	cols[n++] = COL_NIGHT;
+	if (opts->include_moon) {
+		cols[n++] = COL_MOONRISE;
+		cols[n++] = COL_MOONSET;
+		cols[n++] = COL_MOON;
+	}
+	if (opts->format != FMT_TABLE)
+		cols[n++] = COL_STATUS;
+	*num_cols = n;
+}
+
+/**
+ * @brief Parse or modify a comma-separated list of output column names.
+ *
+ * When @p s begins with '+' or '-', columns are added to or removed from the
+ * existing @p cols array in place. A leading '+' or '-' applies to subsequent
+ * unprefixed items until another '+' or '-' is specified. Without a leading
+ * '+' or '-', @p cols is replaced with the listed unique columns.
+ *
+ * @param s Input column list or modifier string.
+ * @param cols Input/output ordered array of @ref cli_col identifiers.
+ * @param num_cols Input/output number of selected columns.
+ * @return 0 on success, -1 on syntax error, unknown/duplicate column, or empty result.
  */
 int cli_parse_columns(const char *s, enum cli_col cols[CLI_MAX_COLS],
 		      int *num_cols)
 {
-	int seen[CLI_MAX_COLS];
-	int count = 0;
 	const char *p = s;
 
-	memset(seen, 0, sizeof(seen));
-	if (!s || *s == '\0')
+	if (!s || *s == '\0' || !cols || !num_cols)
 		return -1;
 
-	while (*p) {
-		const char *comma = strchr(p, ',');
-		size_t len = comma ? (size_t)(comma - p) : strlen(p);
-		char tok[32];
-		enum cli_col col;
+	if (s[0] == '+' || s[0] == '-') {
+		/* Modify a temporary copy so invalid tokens leave cols unchanged */
+		enum cli_col tmp[CLI_MAX_COLS];
+		int count = *num_cols;
+		char op = s[0]; /* Sticky op applies to following unprefixed items */
 
-		if (len == 0 || len >= sizeof(tok))
+		if (count < 0 || count > CLI_MAX_COLS)
 			return -1;
-		memcpy(tok, p, len);
-		tok[len] = '\0';
+		if (count > 0)
+			memcpy(tmp, cols, (size_t)count * sizeof(tmp[0]));
 
-		if (str_eq_ci(tok, "date"))
-			col = COL_DATE;
-		else if (str_eq_ci(tok, "sunrise") || str_eq_ci(tok, "dawn"))
-			col = COL_SUNRISE;
-		else if (str_eq_ci(tok, "sunset") || str_eq_ci(tok, "dusk"))
-			col = COL_SUNSET;
-		else if (str_eq_ci(tok, "noon"))
-			col = COL_NOON;
-		else if (str_eq_ci(tok, "daylight"))
-			col = COL_DAYLIGHT;
-		else if (str_eq_ci(tok, "night"))
-			col = COL_NIGHT;
-		else if (str_eq_ci(tok, "moonrise"))
-			col = COL_MOONRISE;
-		else if (str_eq_ci(tok, "moonset"))
-			col = COL_MOONSET;
-		else if (str_eq_ci(tok, "moon"))
-			col = COL_MOON;
-		else if (str_eq_ci(tok, "sunrise_az") || str_eq_ci(tok, "dawn_az"))
-			col = COL_SUNRISE_AZ;
-		else if (str_eq_ci(tok, "sunset_az") || str_eq_ci(tok, "dusk_az"))
-			col = COL_SUNSET_AZ;
-		else if (str_eq_ci(tok, "noon_el") || str_eq_ci(tok, "max_el"))
-			col = COL_NOON_EL;
-		else if (str_eq_ci(tok, "delta"))
-			col = COL_DELTA;
-		else if (str_eq_ci(tok, "bar"))
-			col = COL_BAR;
-		else if (str_eq_ci(tok, "status"))
-			col = COL_STATUS;
-		else
-			return -1;
+		while (*p) {
+			const char *comma = strchr(p, ',');
+			size_t len = comma ? (size_t)(comma - p) : strlen(p);
+			char tok[32];
+			const char *name;
+			enum cli_col col;
+			int idx, found = -1;
 
-		if (seen[col] || count >= CLI_MAX_COLS)
-			return -1;
-		seen[col] = 1;
-		cols[count++] = col;
+			if (len == 0 || len >= sizeof(tok))
+				return -1;
+			memcpy(tok, p, len);
+			tok[len] = '\0';
 
-		if (!comma)
-			break;
-		p = comma + 1;
-		if (*p == '\0')
+			if (tok[0] == '+' || tok[0] == '-') {
+				op = tok[0];
+				name = tok + 1;
+			} else {
+				name = tok;
+			}
+
+			if (parse_col_name(name, &col) != 0)
+				return -1;
+
+			for (idx = 0; idx < count; idx++) {
+				if (tmp[idx] == col) {
+					found = idx;
+					break;
+				}
+			}
+
+			if (op == '+') {
+				if (found < 0) {
+					if (count >= CLI_MAX_COLS)
+						return -1;
+					tmp[count++] = col;
+				}
+			} else {
+				if (found >= 0) {
+					for (idx = found; idx + 1 < count; idx++)
+						tmp[idx] = tmp[idx + 1];
+					count--;
+				}
+			}
+
+			if (!comma)
+				break;
+			p = comma + 1;
+			if (*p == '\0')
+				return -1;
+		}
+
+		/* At least one output column must remain active */
+		if (count == 0)
 			return -1;
+		memcpy(cols, tmp, (size_t)count * sizeof(cols[0]));
+		*num_cols = count;
+		return 0;
 	}
 
-	if (count == 0)
+	{
+		int seen[CLI_MAX_COLS];
+		int count = 0;
+
+		memset(seen, 0, sizeof(seen));
+		while (*p) {
+			const char *comma = strchr(p, ',');
+			size_t len = comma ? (size_t)(comma - p) : strlen(p);
+			char tok[32];
+			enum cli_col col;
+
+			if (len == 0 || len >= sizeof(tok))
+				return -1;
+			memcpy(tok, p, len);
+			tok[len] = '\0';
+
+			if (parse_col_name(tok, &col) != 0)
+				return -1;
+
+			if (seen[col] || count >= CLI_MAX_COLS)
+				return -1;
+			seen[col] = 1;
+			cols[count++] = col;
+
+			if (!comma)
+				break;
+			p = comma + 1;
+			if (*p == '\0')
+				return -1;
+		}
+
+		/* At least one output column must remain active */
+		if (count == 0)
+			return -1;
+		*num_cols = count;
+		return 0;
+	}
+}
+
+/**
+ * @brief Apply a column list or +/- modifier string to @p opts.
+ * @param opts Options structure to update.
+ * @param s Input column list or modifier string.
+ * @return 0 on success, -1 on error.
+ */
+int cli_apply_columns(struct cli_opts *opts, const char *s)
+{
+	enum cli_col base[CLI_MAX_COLS];
+	int count;
+
+	if (!opts || !s || *s == '\0')
 		return -1;
-	*num_cols = count;
+
+	if (s[0] == '+' || s[0] == '-') {
+		if (opts->has_cols) {
+			count = opts->num_cols;
+			if (count > 0)
+				memcpy(base, opts->cols,
+				       (size_t)count * sizeof(base[0]));
+		} else {
+			cli_default_columns(opts, base, &count);
+		}
+		if (cli_parse_columns(s, base, &count) != 0)
+			return -1;
+		memcpy(opts->cols, base, (size_t)count * sizeof(opts->cols[0]));
+		opts->num_cols = count;
+		opts->has_cols = 1;
+		return 0;
+	}
+
+	if (cli_parse_columns(s, opts->cols, &opts->num_cols) != 0)
+		return -1;
+	opts->has_cols = 1;
 	return 0;
 }
 
@@ -720,7 +879,8 @@ void cli_print_usage(void)
 	       "Output options:\n"
 	       "  -f, --format <fmt>        Output format: table (default), csv, json\n"
 	       "  -j, --json                JSON output (shorthand for --format json)\n"
-	       "  -C, --columns <list>      Columns: date,sunrise,sunset,noon,daylight,night,\n"
+	       "  -C, --columns <list>      Columns (or +col/-col to add/remove from current set):\n"
+	       "                            date,sunrise,sunset,noon,daylight,night,\n"
 	       "                            sunrise_az,sunset_az,noon_el,delta,bar,\n"
 	       "                            moonrise,moonset,moon,status\n"
 	       "  -s, --seconds             Show HH:MM:SS precision\n"
@@ -745,17 +905,23 @@ void cli_print_usage(void)
 int cli_parse(int argc, char **argv, struct cli_opts *opts)
 {
 	int i;
+	/* Bitmask of mutually exclusive date groups: 1=-d, 2=start, 4=end, 8=-m, 16=-y */
 	int date_flags = 0;
 	int has_month = 0, has_year = 0;
 	int cli_has_lat = 0, cli_has_lon = 0, cli_has_grid = 0;
 	int cli_has_tz = 0, cli_has_utc = 0, cli_has_event = 0;
+	const char *col_specs[64];
+	int num_col_specs = 0;
 
 	memset(opts, 0, sizeof(*opts));
 	opts->dst.offset_sec = 3600;
 	opts->greyline_half_min = 30.0;
 	opts->watch_interval_sec = 60;
 
-	/* Pre-scan for help/version and --config / --config-create */
+	/*
+	 * Pre-scan so --config takes effect before cli_load_defaults(), and
+	 * --help / --version / --config-create can exit before validation.
+	 */
 	for (i = 1; i < argc; i++) {
 		const char *arg = argv[i];
 
@@ -800,6 +966,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		const char *val = NULL;
 		char name[64];
 
+		/* Normalize --opt=val into arg="--opt" and eq="=val" for uniform matching */
 		if (arg[0] == '-' && arg[1] == '-') {
 			eq = strchr(arg, '=');
 			if (eq) {
@@ -919,6 +1086,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				}
 				opts->has_month_val = 1;
 			} else if (i + 1 < argc && argv[i + 1][0] != '-') {
+				/* Optional argument: treat a leading '-' token as the next option */
 				if (parse_month_list(argv[i + 1], opts->months,
 						     &opts->num_months) == 0) {
 					opts->has_month_val = 1;
@@ -940,6 +1108,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				}
 				opts->has_year_val = 1;
 			} else if (i + 1 < argc && argv[i + 1][0] != '-') {
+				/* Optional argument: treat a leading '-' token as the next option */
 				if (parse_year(argv[i + 1], &opts->year) == 0) {
 					opts->has_year_val = 1;
 					i++;
@@ -1044,6 +1213,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			opts->has_height = 1;
 			opts->no_refraction = 1;
 		} else if (strcmp(arg, "--config") == 0) {
+			/* Already handled in pre-scan; consume its value here to skip it */
 			(void)take_arg(argc, argv, &i, eq);
 		} else if (strcmp(arg, "--config-create") == 0) {
 			/* handled in pre-scan */
@@ -1153,6 +1323,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				   (isdigit((unsigned char)argv[i + 1][0]) ||
 				    (argv[i + 1][0] == '.' &&
 				     isdigit((unsigned char)argv[i + 1][1])))) {
+				/* Optional numeric interval: only consume next arg if it starts like a number */
 				wval = argv[++i];
 			}
 			if (wval) {
@@ -1209,19 +1380,34 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			opts->has_format = 1;
 		} else if (strcmp(arg, "-C") == 0 || strcmp(arg, "--columns") == 0) {
 			val = take_arg(argc, argv, &i, eq);
-			if (!val || cli_parse_columns(val, opts->cols,
-						      &opts->num_cols) != 0) {
+			if (!val || *val == '\0') {
 				fprintf(stderr, "sunriset: invalid --columns '%s'\n",
 					val ? val : "");
 				return -1;
 			}
-			opts->has_cols = 1;
+			if (num_col_specs >= 64) {
+				fprintf(stderr, "sunriset: too many --columns options\n");
+				return -1;
+			}
+			col_specs[num_col_specs++] = val;
 		} else if (strcmp(arg, "-s") == 0 || strcmp(arg, "--seconds") == 0) {
 			opts->show_seconds = 1;
 		} else if (strcmp(arg, "--no-header") == 0) {
 			opts->no_header = 1;
 		} else {
 			fprintf(stderr, "sunriset: unknown option '%s'\n", arg);
+			return -1;
+		}
+	}
+
+	/*
+	 * Apply queued -C/--columns specs after parsing all options so +/-
+	 * modifiers start from the final -M/--moon and -f/--format defaults.
+	 */
+	for (i = 0; i < num_col_specs; i++) {
+		if (cli_apply_columns(opts, col_specs[i]) != 0) {
+			fprintf(stderr, "sunriset: invalid --columns '%s'\n",
+				col_specs[i]);
 			return -1;
 		}
 	}
@@ -1338,22 +1524,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 				opts->include_moon = 1;
 		}
 	} else {
-		/* Default columns */
-		int n = 0;
-
-		opts->cols[n++] = COL_DATE;
-		opts->cols[n++] = COL_SUNRISE;
-		opts->cols[n++] = COL_SUNSET;
-		opts->cols[n++] = COL_DAYLIGHT;
-		opts->cols[n++] = COL_NIGHT;
-		if (opts->include_moon) {
-			opts->cols[n++] = COL_MOONRISE;
-			opts->cols[n++] = COL_MOONSET;
-			opts->cols[n++] = COL_MOON;
-		}
-		if (opts->format != FMT_TABLE)
-			opts->cols[n++] = COL_STATUS;
-		opts->num_cols = n;
+		cli_default_columns(opts, opts->cols, &opts->num_cols);
 	}
 
 	return 0;

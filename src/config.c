@@ -135,6 +135,7 @@ static void apply_kv(struct cli_opts *opts, const char *key, const char *val)
 	if (cfg_eq_ci(key, "grid")) {
 		double lat, lon;
 
+		/* Last location source wins across layered config files and env vars */
 		if (strlen(val) < sizeof(opts->grid) &&
 		    sunriset_grid_to_latlon(val, &lat, &lon) == SUNRISET_OK) {
 			opts->lat = lat;
@@ -201,6 +202,7 @@ static void apply_kv(struct cli_opts *opts, const char *key, const char *val)
 			opts->has_screening_height = 1;
 		}
 	} else if (cfg_eq_ci(key, "layer")) {
+		/* Ionospheric grazing rays pass above the troposphere; omit surface refraction */
 		if (cfg_eq_ci(val, "d")) {
 			opts->height_m = 80000.0;
 			opts->has_height = 1;
@@ -269,8 +271,7 @@ static void apply_kv(struct cli_opts *opts, const char *key, const char *val)
 		else if (cfg_eq_ci(val, "json"))
 			opts->format = FMT_JSON;
 	} else if (cfg_eq_ci(key, "columns")) {
-		if (cli_parse_columns(val, opts->cols, &opts->num_cols) == 0)
-			opts->has_cols = 1;
+		cli_apply_columns(opts, val);
 	} else if (cfg_eq_ci(key, "moon")) {
 		if (parse_bool(val, &bval) == 0)
 			opts->include_moon = bval;
@@ -358,6 +359,7 @@ int cli_load_defaults(struct cli_opts *opts, const char *config_path)
 	const char *xdg = getenv("XDG_CONFIG_HOME");
 	char path[512];
 
+	/* Ascending priority: ~/.sunrisetrc < XDG config < SUNRISET_* env vars */
 	if (config_path && *config_path) {
 		if (load_config_file(config_path, opts, 1) != 0)
 			return -1;
@@ -520,7 +522,7 @@ int cli_create_config(const char *explicit_path)
 		"# Output format: table, csv, or json\n"
 		"format = table\n"
 		"\n"
-		"# Default table columns (comma-separated):\n"
+		"# Default table columns (comma-separated; prefix with + or - to add/remove):\n"
 		"#   date, sunrise (dawn), sunset (dusk), noon, daylight, night,\n"
 		"#   sunrise_az, sunset_az, noon_el, delta, bar,\n"
 		"#   moonrise, moonset, moon, status\n"
