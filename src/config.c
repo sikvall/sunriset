@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: MIT */
 /**
  * @file config.c
- * @brief Configuration file loader, generator (--config-create), and environment defaults.
+ * @brief Configuration file loader, generator (--config-create), query dumper (--query), and environment defaults.
  *
  * Loads defaults in ascending priority:
  *   1. ~/.sunrisetrc
@@ -193,6 +193,7 @@ static void apply_kv(struct cli_opts *opts, const char *key, const char *val)
 		if (cli_parse_height(val, &hm) == 0) {
 			opts->height_m = hm;
 			opts->has_height = 1;
+			opts->layer[0] = '\0';
 		}
 	} else if (cfg_eq_ci(key, "screening_height")) {
 		double hm;
@@ -207,14 +208,17 @@ static void apply_kv(struct cli_opts *opts, const char *key, const char *val)
 			opts->height_m = 80000.0;
 			opts->has_height = 1;
 			opts->no_refraction = 1;
+			strcpy(opts->layer, "d");
 		} else if (cfg_eq_ci(val, "e")) {
 			opts->height_m = 110000.0;
 			opts->has_height = 1;
 			opts->no_refraction = 1;
+			strcpy(opts->layer, "e");
 		} else if (cfg_eq_ci(val, "f2") || cfg_eq_ci(val, "f")) {
 			opts->height_m = 300000.0;
 			opts->has_height = 1;
 			opts->no_refraction = 1;
+			strcpy(opts->layer, "f2");
 		}
 	} else if (cfg_eq_ci(key, "twilight")) {
 		if (cfg_eq_ci(val, "official"))
@@ -238,8 +242,11 @@ static void apply_kv(struct cli_opts *opts, const char *key, const char *val)
 			opts->event = SUNRISET_EVENT_CUSTOM;
 		}
 	} else if (cfg_eq_ci(key, "no_refraction")) {
-		if (parse_bool(val, &bval) == 0)
+		if (parse_bool(val, &bval) == 0) {
 			opts->no_refraction = bval;
+			if (!bval)
+				opts->layer[0] = '\0';
+		}
 	} else if (cfg_eq_ci(key, "greyline_window")) {
 		char *end = NULL;
 		double mins;
@@ -348,18 +355,18 @@ static int load_config_file(const char *path, struct cli_opts *opts,
 }
 
 /**
- * @brief Load default options from config files and SUNRISET_* environment variables.
- * @param opts Options structure to populate with defaults.
+ * @brief Load configuration files only (without environment variables).
+ * @param opts Options structure to populate.
  * @param config_path Optional explicit config file path (replaces standard config files).
  * @return 0 on success, -1 if @p config_path was specified and could not be opened.
  */
-int cli_load_defaults(struct cli_opts *opts, const char *config_path)
+static int load_config_files(struct cli_opts *opts, const char *config_path)
 {
 	const char *home = getenv("HOME");
 	const char *xdg = getenv("XDG_CONFIG_HOME");
 	char path[512];
 
-	/* Ascending priority: ~/.sunrisetrc < XDG config < SUNRISET_* env vars */
+	/* Ascending priority: ~/.sunrisetrc < XDG config */
 	if (config_path && *config_path) {
 		if (load_config_file(config_path, opts, 1) != 0)
 			return -1;
@@ -378,6 +385,19 @@ int cli_load_defaults(struct cli_opts *opts, const char *config_path)
 			load_config_file(path, opts, 0);
 		}
 	}
+	return 0;
+}
+
+/**
+ * @brief Load default options from config files and SUNRISET_* environment variables.
+ * @param opts Options structure to populate with defaults.
+ * @param config_path Optional explicit config file path (replaces standard config files).
+ * @return 0 on success, -1 if @p config_path was specified and could not be opened.
+ */
+int cli_load_defaults(struct cli_opts *opts, const char *config_path)
+{
+	if (load_config_files(opts, config_path) != 0)
+		return -1;
 
 	apply_kv(opts, "grid", getenv("SUNRISET_GRID"));
 	apply_kv(opts, "lat", getenv("SUNRISET_LAT"));
@@ -388,6 +408,213 @@ int cli_load_defaults(struct cli_opts *opts, const char *config_path)
 	apply_kv(opts, "height", getenv("SUNRISET_HEIGHT"));
 	apply_kv(opts, "format", getenv("SUNRISET_FORMAT"));
 	apply_kv(opts, "columns", getenv("SUNRISET_COLUMNS"));
+	return 0;
+}
+
+/**
+ * @brief Return the canonical CLI column name for a @ref cli_col identifier.
+ * @param col Column identifier.
+ * @return Static column name string.
+ */
+static const char *col_to_name(enum cli_col col)
+{
+	switch (col) {
+	case COL_DATE:       return "date";
+	case COL_SUNRISE:    return "sunrise";
+	case COL_SUNSET:     return "sunset";
+	case COL_NOON:       return "noon";
+	case COL_DAYLIGHT:   return "daylight";
+	case COL_NIGHT:      return "night";
+	case COL_MOONRISE:   return "moonrise";
+	case COL_MOONSET:    return "moonset";
+	case COL_MOON:       return "moon";
+	case COL_SUNRISE_AZ: return "sunrise_az";
+	case COL_SUNSET_AZ:  return "sunset_az";
+	case COL_NOON_EL:    return "noon_el";
+	case COL_DELTA:      return "delta";
+	case COL_BAR:        return "bar";
+	case COL_STATUS:     return "status";
+	}
+	return "date";
+}
+
+/**
+ * @brief Format a height in metres as a clean CLI value (km when exact, else m).
+ * @param hm Height in metres.
+ * @param buf Output buffer.
+ * @param bufsz Size of @p buf.
+ */
+static void format_height_arg(double hm, char *buf, size_t bufsz)
+{
+	double km = round(hm / 1000.0);
+
+	if (hm >= 1000.0 && fabs(hm - km * 1000.0) < 1e-6)
+		snprintf(buf, bufsz, "%.0fkm", km);
+	else
+		snprintf(buf, bufsz, "%.10gm", hm);
+}
+
+/**
+ * @brief Print a single space-separated token if @p count > 0, then increment @p count.
+ * @param count Pointer to emitted token counter.
+ * @param s Token string to print.
+ */
+static void emit_arg(int *count, const char *s)
+{
+	if (*count > 0)
+		putchar(' ');
+	fputs(s, stdout);
+	(*count)++;
+}
+
+/**
+ * @brief Dump the exact CLI parameters reproducing what is set in the config file(s).
+ * @param config_path Optional explicit config file path (replaces standard config files).
+ * @return 0 on success, -1 if @p config_path was specified and could not be opened.
+ */
+int cli_query_config(const char *config_path)
+{
+	struct cli_opts opts;
+	char buf[64];
+	int n = 0;
+
+	memset(&opts, 0, sizeof(opts));
+	opts.dst.offset_sec = 3600;
+	opts.greyline_half_min = 30.0;
+	opts.watch_interval_sec = 60;
+
+	if (load_config_files(&opts, config_path) != 0)
+		return -1;
+
+	/* Location */
+	if (opts.has_grid) {
+		emit_arg(&n, "--grid");
+		emit_arg(&n, opts.grid);
+	} else {
+		if (opts.has_lat) {
+			snprintf(buf, sizeof(buf), "%.10g", opts.lat);
+			emit_arg(&n, "--lat");
+			emit_arg(&n, buf);
+		}
+		if (opts.has_lon) {
+			snprintf(buf, sizeof(buf), "%.10g", opts.lon);
+			emit_arg(&n, "--long");
+			emit_arg(&n, buf);
+		}
+	}
+
+	/* Greyline window (only when non-default) */
+	if (fabs(opts.greyline_half_min - 30.0) > 1e-9) {
+		snprintf(buf, sizeof(buf), "%.10g", opts.greyline_half_min);
+		emit_arg(&n, "--greyline-window");
+		emit_arg(&n, buf);
+	}
+
+	/* Time zone & DST */
+	if (opts.tz_mode == TZ_MODE_UTC) {
+		emit_arg(&n, "--utc");
+	} else if (opts.tz_mode == TZ_MODE_LOCAL) {
+		emit_arg(&n, "--tz");
+		emit_arg(&n, "local");
+	} else if (opts.tz_mode == TZ_MODE_OFFSET) {
+		int off = opts.tz_offset_sec;
+		char sign = off < 0 ? '-' : '+';
+		int aoff = off < 0 ? -off : off;
+
+		snprintf(buf, sizeof(buf), "%c%02d:%02d",
+			 sign, aoff / 3600, (aoff % 3600) / 60);
+		emit_arg(&n, "--tz");
+		emit_arg(&n, buf);
+	}
+
+	if (opts.eu_dst)
+		emit_arg(&n, "--eu-dst");
+	else if (opts.us_dst)
+		emit_arg(&n, "--us-dst");
+
+	/* Solar, ionospheric & height options */
+	if (opts.layer[0] != '\0') {
+		emit_arg(&n, "--layer");
+		emit_arg(&n, opts.layer);
+	} else {
+		if (opts.has_height) {
+			format_height_arg(opts.height_m, buf, sizeof(buf));
+			emit_arg(&n, "--height");
+			emit_arg(&n, buf);
+		}
+		if (opts.no_refraction)
+			emit_arg(&n, "--no-refraction");
+	}
+
+	if (opts.has_screening_height) {
+		format_height_arg(opts.screening_height_m, buf, sizeof(buf));
+		emit_arg(&n, "--screening-height");
+		emit_arg(&n, buf);
+	}
+
+	switch (opts.event) {
+	case SUNRISET_EVENT_OFFICIAL:
+		break;
+	case SUNRISET_EVENT_CIVIL:
+		emit_arg(&n, "--civil");
+		break;
+	case SUNRISET_EVENT_NAUTICAL:
+		emit_arg(&n, "--nautical");
+		break;
+	case SUNRISET_EVENT_ASTRONOMICAL:
+		emit_arg(&n, "--astronomical");
+		break;
+	case SUNRISET_EVENT_CUSTOM:
+		snprintf(buf, sizeof(buf), "%.10g", opts.custom_angle_deg);
+		emit_arg(&n, "--angle");
+		emit_arg(&n, buf);
+		break;
+	}
+
+	/* Lunar options */
+	if (opts.include_moon)
+		emit_arg(&n, "--moon");
+	if (opts.moon_icons)
+		emit_arg(&n, "--moon-icons");
+
+	/* Output format & options */
+	if (opts.format == FMT_CSV) {
+		emit_arg(&n, "--format");
+		emit_arg(&n, "csv");
+	} else if (opts.format == FMT_JSON) {
+		emit_arg(&n, "--format");
+		emit_arg(&n, "json");
+	}
+
+	if (opts.has_cols && opts.num_cols > 0) {
+		char colbuf[256];
+		size_t pos = 0;
+		int i;
+
+		colbuf[0] = '\0';
+		for (i = 0; i < opts.num_cols; i++) {
+			int w = snprintf(colbuf + pos, sizeof(colbuf) - pos,
+					 "%s%s", i > 0 ? "," : "",
+					 col_to_name(opts.cols[i]));
+			if (w < 0 || (size_t)w >= sizeof(colbuf) - pos)
+				break;
+			pos += (size_t)w;
+		}
+		emit_arg(&n, "--columns");
+		emit_arg(&n, colbuf);
+	}
+
+	if (opts.show_seconds)
+		emit_arg(&n, "--seconds");
+	if (opts.no_header)
+		emit_arg(&n, "--no-header");
+	if (opts.force_color)
+		emit_arg(&n, "--color");
+	else if (opts.no_color)
+		emit_arg(&n, "--no-color");
+
+	if (n > 0)
+		putchar('\n');
 	return 0;
 }
 

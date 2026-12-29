@@ -13,7 +13,7 @@ _sunriset()
 	      -a --astronomical --twilight --angle --no-refraction
 	      -M --moon --moon-icons --now --at --photo --map --watch
 	      -f --format -j --json -C --columns -s --seconds
-	      --no-header --color --no-color --config --config-create
+	      --no-header --color --no-color --config --config-create --query
 	      -h --help -v --version"
 
 	case "${prev}" in

@@ -72,6 +72,7 @@ struct cli_opts {
 	int show_help;            /**< Non-zero if -h/--help was requested. */
 	int show_version;         /**< Non-zero if -v/--version was requested. */
 	int config_create;        /**< Non-zero if --config-create was requested. */
+	int query_config;         /**< Non-zero if --query was requested. */
 	char config_path[512];    /**< Optional explicit config file (--config). */
 
 	int has_lat;              /**< Non-zero if --lat was provided. */
@@ -104,6 +105,7 @@ struct cli_opts {
 	int has_height;           /**< Non-zero if -H/--height was given. */
 	double screening_height_m;/**< Tangent screening altitude in metres. */
 	int has_screening_height; /**< Non-zero if --screening-height was given. */
+	char layer[4];            /**< Active ionospheric layer preset (d, e, f2), if any. */
 	enum sunriset_event event;/**< Solar event or twilight preset. */
 	int has_event;            /**< Non-zero if an event option was given. */
 	double custom_angle_deg;  /**< Custom solar angle in degrees. */
@@ -222,6 +224,13 @@ int cli_load_defaults(struct cli_opts *opts, const char *config_path);
  * @return 0 on success, -1 on error (message printed to stderr).
  */
 int cli_create_config(const char *explicit_path);
+
+/**
+ * @brief Dump CLI parameters reproducing the active configuration file(s).
+ * @param config_path Optional explicit config file path (replaces standard config files).
+ * @return 0 on success, -1 if @p config_path was specified and could not be opened.
+ */
+int cli_query_config(const char *config_path);
 
 /**
  * @brief Parse and validate command-line arguments.

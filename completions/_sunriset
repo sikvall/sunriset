@@ -45,6 +45,7 @@ _sunriset() {
     '--no-color[Disable ANSI colors]' \
     '--config[Use alternate config file]:file:_files' \
     '--config-create[Create a starter config file]' \
+    '--query[Dump CLI parameters reproducing active config file]' \
     '(-h --help)'{-h,--help}'[Show help]' \
     '(-v --version)'{-v,--version}'[Show version]'
 }

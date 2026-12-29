@@ -890,6 +890,7 @@ void cli_print_usage(void)
 	       "Configuration & info:\n"
 	       "  --config <file>           Use alternate config file instead of standard paths\n"
 	       "  --config-create           Create a starter config file (or at --config <file>)\n"
+	       "  --query                   Dump CLI parameters recreating the active config file\n"
 	       "  -h, --help                Show this help and exit\n"
 	       "  -v, --version             Show version and exit\n",
 	       SUNRISET_VERSION);
@@ -920,7 +921,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 
 	/*
 	 * Pre-scan so --config takes effect before cli_load_defaults(), and
-	 * --help / --version / --config-create can exit before validation.
+	 * --help / --version / --config-create / --query can exit before validation.
 	 */
 	for (i = 1; i < argc; i++) {
 		const char *arg = argv[i];
@@ -934,6 +935,8 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 			return 0;
 		} else if (strcmp(arg, "--config-create") == 0) {
 			opts->config_create = 1;
+		} else if (strcmp(arg, "--query") == 0) {
+			opts->query_config = 1;
 		} else if (strcmp(arg, "--config") == 0 ||
 			   strncmp(arg, "--config=", 9) == 0) {
 			const char *eq = strchr(arg, '=');
@@ -953,7 +956,7 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		}
 	}
 
-	if (opts->config_create)
+	if (opts->config_create || opts->query_config)
 		return 0;
 
 	if (cli_load_defaults(opts, opts->config_path[0] ?
@@ -1215,7 +1218,8 @@ int cli_parse(int argc, char **argv, struct cli_opts *opts)
 		} else if (strcmp(arg, "--config") == 0) {
 			/* Already handled in pre-scan; consume its value here to skip it */
 			(void)take_arg(argc, argv, &i, eq);
-		} else if (strcmp(arg, "--config-create") == 0) {
+		} else if (strcmp(arg, "--config-create") == 0 ||
+			   strcmp(arg, "--query") == 0) {
 			/* handled in pre-scan */
 		} else if (strcmp(arg, "-c") == 0 || strcmp(arg, "--civil") == 0) {
 			if (cli_has_event) {

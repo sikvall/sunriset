@@ -12,7 +12,7 @@ A fast, zero-dependency C11 command-line tool and reusable library (`libsunriset
 - **Instant sky snapshot & live watch (`--now`, `--at`, `--watch`):** Live Sun and Moon azimuth/elevation, sky state, countdown to the next solar event, daylight delta vs. yesterday, and built-in `--watch [min]` continuous terminal refresh (combinable with `--map` for a live dashboard).
 - **Photography light windows (`--photo`):** Morning and evening Blue Hour (`-6°` to `-4°`) and Golden Hour (`-4°` to `+6°`) schedules.
 - **Lunar data (`-M`, `--moon-icons`):** Illumination %, lunar quarter (`Q1`–`Q4`), optional Unicode Moon glyphs (`🌑`–`🌘`), moonrise, moonset, and exact timestamps for major Moon phases (New, First Quarter, Full, Last Quarter) within the queried range.
-- **Flexible date ranges & config profiles:** Today (default), single day (`-d`), custom range (`--date-start`/`--date-end`), month(s) (`-m jan,feb,mar`), or full year (`-y`). Generate a commented starter config with `--config-create`, switch profiles with `--config <file>`, or use `~/.config/sunriset/config`, `~/.sunrisetrc`, and `SUNRISET_*` environment variables.
+- **Flexible date ranges & config profiles:** Today (default), single day (`-d`), custom range (`--date-start`/`--date-end`), month(s) (`-m jan,feb,mar`), or full year (`-y`). Generate a commented starter config with `--config-create`, switch profiles with `--config <file>`, inspect the effective config as CLI flags with `--query`, or use `~/.config/sunriset/config`, `~/.sunrisetrc`, and `SUNRISET_*` environment variables.
 - **Timezones & DST:** Longitude-derived ±7.5° local zones by default, `--utc`, explicit `--tz [±]HH[:MM]`, OS timezone with per-day DST (`--tz local`), standardized EU DST (`--eu-dst`), US/North American DST (`--us-dst`), or manual `--dst-start` / `--dst-end` / `--dst-offset`.
 - **Output formats & visual timeline:** Aligned text tables (with per-month headers and a 24-hour Unicode daylight/twilight `bar` column), CSV (`-f csv`), JSON (`-j` / `--json`), selectable columns (`-C, --columns`, including `+col`/`-col` incremental add/remove modifiers), seconds precision (`-s`), and `--no-header`.
 - **Reusable C11 library (`libsunriset`):** Versioned shared library (`libsunriset.so.1`), static library (`libsunriset.a`), `pkg-config` (`sunriset.pc`), man page (`sunriset.1`), and shell completions (`bash`, `zsh`, `fish`). See [LIBREADME.md](LIBREADME.md).
@@ -60,6 +60,10 @@ sunriset --now
 # Or keep separate profiles (e.g. home, portable, contest) and switch with --config
 sunriset --config ~/.config/sunriset/portable.conf --config-create
 sunriset --config ~/.config/sunriset/portable.conf --now --map
+
+# Dump the exact CLI flags reproducing your active config file (or a specific profile)
+sunriset --query
+sunriset --config ~/.config/sunriset/portable.conf --query
 ```
 
 ### Visual Daylight Curves, Seasons & Polar Extremes

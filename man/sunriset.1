@@ -10,6 +10,10 @@ sunriset \- solar sunrise/sunset, twilight, lunar, greyline, and sky ephemeris c
 .B sunriset
 [\fB\-\-config\fR \fIFILE\fR]
 \fB\-\-config\-create\fR
+.br
+.B sunriset
+[\fB\-\-config\fR \fIFILE\fR]
+\fB\-\-query\fR
 .SH DESCRIPTION
 .B sunriset
 is a fast, zero-dependency command-line ephemeris calculator built on
@@ -438,6 +442,11 @@ When combined with
 creates the starter configuration file at
 .I file
 instead of the default location.
+When combined with
+.BR \-\-query ,
+dumps the CLI parameters reproducing
+.I file
+instead of the standard paths.
 .TP
 .B \-\-config\-create
 Create a richly commented starter configuration file with sensible defaults
@@ -450,6 +459,12 @@ if
 .B XDG_CONFIG_HOME
 is unset), creating parent directories automatically.
 Refuses to overwrite an existing file.
+.TP
+.B \-\-query
+Dump the exact command-line parameters needed to reproduce what is currently
+set in the active configuration file(s) (or in the file specified by
+.BR "\-\-config file" )
+and exit.
 .TP
 .BR \-h ", " \-\-help
 Print a concise usage summary and exit.
@@ -770,6 +785,16 @@ Create and use a dedicated alternate profile (e.g. for portable/field operations
 sunriset \-\-config ~/.config/sunriset/portable.conf \-\-config\-create
 $EDITOR ~/.config/sunriset/portable.conf
 sunriset \-\-config ~/.config/sunriset/portable.conf \-\-now \-\-map
+.fi
+.RE
+.PP
+Dump the exact CLI parameters needed to reproduce the active configuration file
+(or a specific profile):
+.PP
+.RS 4
+.nf
+sunriset \-\-query
+sunriset \-\-config ~/.config/sunriset/portable.conf \-\-query
 .fi
 .RE
 .SS Live Sky Snapshots & Terminal Dashboards

@@ -725,6 +725,11 @@ int main(int argc, char **argv)
 					 opts.config_path : NULL) == 0
 		       ? EXIT_SUCCESS : EXIT_FAILURE;
 	}
+	if (opts.query_config) {
+		return cli_query_config(opts.config_path[0] ?
+					opts.config_path : NULL) == 0
+		       ? EXIT_SUCCESS : EXIT_FAILURE;
+	}
 
 	if (!opts.watch_mode)
 		return run_once(&opts);

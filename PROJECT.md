@@ -27,6 +27,7 @@ The file `include/version.h` is always the sole authority for the current versio
 sunriset --lat 60.5 --long 17.6 [DATE OPTIONS] [OPTIONS]
 sunriset --grid JP80tm [DATE OPTIONS] [OPTIONS]
 sunriset [--config <file>] --config-create
+sunriset [--config <file>] --query
 sunriset [OPTIONS]   # when default location is set in config or SUNRISET_* env vars
 ```
 
@@ -107,8 +108,9 @@ All date selection modes are mutually exclusive, except `--month` combined with 
 | `--no-header` | Suppress metadata header, monthly banners/headers, solstice/equinox & Moon phase footers, and CSV header row (no-op for JSON). |
 | `--color` | Force ANSI terminal colors (useful with `watch -c` or pipes). |
 | `--no-color` | Disable ANSI terminal colors (e.g. on `--map`). |
-| `--config <file>` | Load configuration defaults exclusively from `<file>` instead of `~/.sunrisetrc` and `~/.config/sunriset/config` (exits with error if unreadable). With `--config-create`, writes the starter file to `<file>`. |
+| `--config <file>` | Load configuration defaults exclusively from `<file>` instead of `~/.sunrisetrc` and `~/.config/sunriset/config` (exits with error if unreadable). With `--config-create`, writes the starter file to `<file>`; with `--query`, dumps the CLI parameters reproducing `<file>`. |
 | `--config-create` | Generate a richly commented starter configuration file at `$XDG_CONFIG_HOME/sunriset/config` (or `~/.config/sunriset/config`, or `--config <file>`), creating parent directories automatically. Refuses to overwrite an existing file. |
+| `--query` | Dump the exact command-line parameters needed to reproduce the settings in the active configuration file(s) (or in `--config <file>`) and exit. |
 | `-h, --help` | Display usage information and exit. |
 | `-v, --version` | Display version, build date/time, copyright, and license, then exit. |
 
@@ -176,7 +178,7 @@ src/moon.c                 Meeus lunar illumination, quarter, phases, position, 
 src/grid.c                 Maidenhead grid locator & great-circle geodesic math
 src/timeutil.c             Dates, Julian days, timezones, manual / EU / US DST
 src/cli.h                  Internal CLI declarations
-src/config.c               Config loader (--config, --config-create, XDG, ~/.sunrisetrc, SUNRISET_*)
+src/config.c               Config loader (--config, --config-create, --query, XDG, ~/.sunrisetrc, SUNRISET_*)
 src/cli.c                  Custom CLI argument parser (with DMS) & validation
 src/format.c               Table, CSV, JSON, snapshot, photo & DX formatters
 src/map.c                  76x36 Unicode half-block world greyline & terminator map

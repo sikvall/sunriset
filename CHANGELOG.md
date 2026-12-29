@@ -8,10 +8,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
-- Configuration profile management via `--config <file>` (load defaults exclusively from a specified file) and `--config-create` (generate a richly commented starter configuration file with automatic parent directory creation and no-overwrite protection).
+- Configuration profile management via `--config <file>` (load defaults exclusively from a specified file), `--config-create` (generate a richly commented starter configuration file with automatic parent directory creation and no-overwrite protection), and `--query` (dump the exact CLI parameters needed to reproduce the active configuration file(s) or `--config <file>`).
 - Expanded configuration file keys (`color`, `no_header`, `twilight`, `angle`, `screening_height`, `layer`, `no_refraction`, `greyline_window`, `watch_interval`), inline `#`/`;` comment stripping, quoted values, and flexible boolean parsing (`true`/`false`, `yes`/`no`, `on`/`off`, `1`/`0`).
 - Comprehensive Unix manual page (`man/sunriset.1`) with full option reference, column descriptions, configuration keys, five suggested profile templates, and practical recipes.
-- Updated bash, zsh, and fish completions for `--config` and `--config-create`.
+- Updated bash, zsh, and fish completions for `--config`, `--config-create`, and `--query`.
 
 ### Changed
 - Bumped version to `1.0.1` in `include/version.h` and synced all documentation (`README.md`, `PROJECT.md`, `LIBREADME.md`, `CHANGELOG.md`, `man/sunriset.1`).
