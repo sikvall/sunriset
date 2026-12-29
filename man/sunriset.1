@@ -806,6 +806,22 @@ command while preserving ANSI colors:
 watch \-c \-n 30 sunriset \-g JP80tm \-\-now \-\-map \-\-color
 .fi
 .RE
+.PP
+Inspect the sky at a specific future or past date and local time:
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-d 2026\-06\-21 \-\-at 22:30 \-\-moon\-icons
+.fi
+.RE
+.PP
+Render a plain monochrome world terminator map suitable for logs or email:
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-\-map \-\-no\-color
+.fi
+.RE
 .SS Daily, Monthly & Annual Ephemeris Tables
 Watch the 24-hour daylight timeline bar breathe across an entire year with
 noon solar elevation and daily daylight delta:
@@ -840,6 +856,25 @@ Display high-precision solar noon and sunrise/sunset with seconds:
 .RS 4
 .nf
 sunriset \-g JP80tm \-m mar \-y 2026 \-s \-C date,sunrise,noon,sunset,daylight,delta
+.fi
+.RE
+.PP
+Print a monthly lunar calendar with moonrise, moonset, illumination, and Moon
+phase icons:
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-m oct \-y 2026 \-\-eu\-dst \-M \-\-moon\-icons \\
+         \-C date,moonrise,moonset,moon
+.fi
+.RE
+.PP
+Compare solar elevation and daylight length across equinox and solstice months:
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-m mar,jun,sep,dec \-y 2026 \-\-eu\-dst \\
+         \-C date,sunrise,noon,sunset,daylight,noon_el
 .fi
 .RE
 .SS Amateur Radio, DX Greyline & Ionospheric Propagation
@@ -880,7 +915,16 @@ sunriset \-g JP80tm \-d 2026\-12\-21 \-\-utc \-\-layer e
 sunriset \-g JP80tm \-d 2026\-12\-21 \-\-utc \-\-layer f2
 .fi
 .RE
-.SS Observer Altitude, Aviation & Mountain Summits
+.PP
+Export DX great-circle bearings and greyline overlaps to JSON using
+\fIlat,lon\fR target coordinates (Stockholm to Sydney):
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-\-dx 33.87S,151.21E \-d 2026\-03\-20 \-u \-j
+.fi
+.RE
+.SS Observer Altitude, Aviation, Maritime & Mountain Summits
 Sunrise and sunset from a cruising airliner at 35,000 ft using DMS coordinates:
 .PP
 .RS 4
@@ -894,6 +938,23 @@ Sunrise and sunset from a 2,100 m mountain peak:
 .RS 4
 .nf
 sunriset \-\-lat 67.9006N \-\-long 18.5167E \-H 2100m \-t local
+.fi
+.RE
+.PP
+Nautical twilight (\-12\(de) for maritime navigation and horizon sextant sights:
+.PP
+.RS 4
+.nf
+sunriset \-\-lat 59.33N \-\-long 18.07E \-n \-m sep \-y 2026 \-t local \\
+         \-C date,dawn,dusk,night
+.fi
+.RE
+.PP
+Compute geometric (refraction-free) sunrise and sunset times:
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-d 2026\-03\-20 \-\-no\-refraction \-s
 .fi
 .RE
 .SS Photography & Stargazing
@@ -929,6 +990,17 @@ solar-panel shading analysis):
 .RS 4
 .nf
 sunriset \-g JP80tm \-\-angle 10 \-m jan,apr,jul,oct \-y 2026 \-\-eu\-dst
+.fi
+.RE
+.PP
+Find the darkest moonless nights in a month (<15% Moon illumination during
+astronomical twilight) using
+.BR jq (1):
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-a \-M \-m oct \-y 2026 \-\-eu\-dst \-C date,sunrise,sunset,moon \-j | \\
+  jq \-r '.days[] | select(.moon.illumination_pct < 15) | "\\(.date)  dark: \\(.sunset)\-\\(.sunrise)  moon: \\(.moon.illumination_pct)%"'
 .fi
 .RE
 .SS Timezones & Daylight Saving Time
@@ -1020,8 +1092,31 @@ Add or remove columns relative to the default or configured column set:
 .PP
 .RS 4
 .nf
+sunriset \-g JP80tm \-C +noon
 sunriset \-g JP80tm \-C +noon_el,delta,bar
+sunriset \-g JP80tm \-C \-bar,\-night
 sunriset \-g JP80tm \-C \-night,+bar
+.fi
+.RE
+.PP
+Find the longest and shortest days of the year using
+.BR jq (1):
+.PP
+.RS 4
+.nf
+sunriset \-g JP80tm \-y 2026 \-\-eu\-dst \-C date,sunrise,sunset,daylight \-j | \\
+  jq \-r '[.days | max_by(.daylight), min_by(.daylight)][] | "\\(.date): \\(.daylight) (\\(.sunrise)\-\\(.sunset))"'
+.fi
+.RE
+.PP
+Compare UTC sunrise, solar noon, and sunset across multiple Maidenhead grids:
+.PP
+.RS 4
+.nf
+for g in JP80tm FN30as PM95vq QF56od; do
+  printf "%\-6s " "$g"
+  sunriset \-g "$g" \-u \-f csv \-\-no\-header \-C sunrise,noon,sunset
+done
 .fi
 .RE
 .SH EXIT STATUS
